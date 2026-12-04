@@ -2113,14 +2113,16 @@ function Section:Tabs(list)
     if s.PaneList then return s.PaneList end
     if type(list) ~= "table" or #list == 0 then return {} end
 
-    local bar = New("Frame", { Name = "SectionTabs", BackgroundTransparency = 1, Position = UDim2.fromOffset(5, 17), Size = UDim2.new(1, -10, 0, 15), ZIndex = 6, Parent = s.Frame })
+    local wrap = New("Frame", { Name = "SectionTabs", BackgroundTransparency = 1, Position = UDim2.fromOffset(5, 17), Size = UDim2.new(1, -10, 0, 15), ZIndex = 6, Parent = s.Frame })
+    local strip = New("ScrollingFrame", { Name = "Strip", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0),
+        CanvasSize = UDim2.fromOffset(0, 0), ScrollBarThickness = 0, ScrollingDirection = Enum.ScrollingDirection.X, ClipsDescendants = true, ZIndex = 7, Parent = wrap })
     s.Top = 37
-    s.PaneList, s.PaneTabs = {}, {}
+    s.PaneList, s.PaneTabs, s.TabStrip = {}, {}, strip
 
     for i, item in ipairs(list) do
         local title = type(item) == "table" and (item.Title or item.Name) or tostring(item)
-        local b = Btn(bar, { Position = UDim2.new((i - 1) / #list, 0, 0, 0), Size = UDim2.new(1 / #list, -2, 1, 0), ZIndex = 7 })
-        local lbl = Text(b, title, 7, FW.Medium, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 8 })
+        local b = Btn(strip, { Size = UDim2.fromOffset(60, 15), ZIndex = 7 })
+        local lbl = Text(b, title, 7, FW.Medium, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 8 })
         local under = New("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 0), Size = UDim2.new(1, -6, 0, 1),
             BackgroundColor3 = Mid(), BackgroundTransparency = 1, ZIndex = 8, Parent = b })
         local view
@@ -2144,12 +2146,63 @@ function Section:Tabs(list)
         b.MouseLeave:Connect(function() if s.Current ~= i then Tween(lbl, 0.15, { TextColor3 = P().Sub }) end end)
     end
 
+    local function arrow(dir)
+        local b = Btn(wrap, { Size = UDim2.fromOffset(14, 15), ZIndex = 9, Visible = false })
+        local lbl = Text(b, dir < 0 and "<" or ">", 8, FW.SemiBold, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 10 })
+        OnTheme(function() lbl.TextColor3 = P().Sub end, b)
+        b.MouseEnter:Connect(function() Tween(lbl, 0.15, { TextColor3 = P().Text }) end)
+        b.MouseLeave:Connect(function() Tween(lbl, 0.15, { TextColor3 = P().Sub }) end)
+        b.MouseButton1Click:Connect(function() s:ScrollTabs(dir) end)
+        return b
+    end
+    s.ArrowL, s.ArrowR = arrow(-1), arrow(1)
+    s.ArrowR.Position = UDim2.new(1, -14, 0, 0)
+
+    function s:_LayoutTabs()
+        local w = wrap.AbsoluteSize.X
+        if w <= 0 then return end
+        local n = #s.PaneList
+        local over = n > 3
+        local stripW = w - (over and 32 or 0)
+        local tw = math.floor(stripW / math.min(3, n))
+        strip.Position = UDim2.fromOffset(over and 16 or 0, 0)
+        strip.Size = UDim2.new(1, over and -32 or 0, 1, 0)
+        strip.CanvasSize = UDim2.fromOffset(tw * n, 15)
+        for i, t in ipairs(s.PaneTabs) do
+            t.Button.Position = UDim2.fromOffset((i - 1) * tw, 0)
+            t.Button.Size = UDim2.fromOffset(tw - 2, 15)
+        end
+        s.TabW = tw
+        s.ArrowL.Visible, s.ArrowR.Visible = over, over
+    end
+    wrap:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() s:_LayoutTabs() end)
+    task.defer(function() s:_LayoutTabs() end)
+
     s.Current = 1
     s.Rows, s.Y, s.View = s.PaneList[1].Rows, s.PaneList[1].Y, s.PaneList[1].View
     s.View.Visible = true
     s.PaneTabs[1].Under.BackgroundTransparency = 0
     s:_Fit()
     return s.PaneList
+end
+
+function Section:ScrollTabs(dir)
+    local strip = self.TabStrip
+    if not strip then return end
+    local page = (self.TabW or 60) * 3
+    local max = math.max(0, strip.CanvasSize.X.Offset - strip.AbsoluteSize.X)
+    local x = math.clamp(strip.CanvasPosition.X + dir * page, 0, max)
+    Tween(strip, 0.25, { CanvasPosition = Vector2.new(x, 0) })
+end
+
+function Section:_ScrollToPane(i)
+    local strip, tw = self.TabStrip, self.TabW
+    if not strip or not tw then return end
+    local x = (i - 1) * tw
+    local view = strip.AbsoluteSize.X
+    local cur = strip.CanvasPosition.X
+    if x < cur then cur = x elseif x + tw > cur + view then cur = x + tw - view end
+    strip.CanvasPosition = Vector2.new(math.max(0, cur), 0)
 end
 
 function Section:SelectPane(which)
@@ -2175,6 +2228,7 @@ function Section:SelectPane(which)
         Tween(t.Label, 0.18, { TextColor3 = on and P().Text or P().Sub })
         t.Under.BackgroundTransparency = on and 0 or 1
     end
+    s:_ScrollToPane(i)
     s:_Fit()
 end
 
