@@ -2060,8 +2060,9 @@ function Tab:Section(o)
         side = l <= r and "Left" or "Right"
     end
     local w = self.Window
-    local s = setmetatable({ Window = w, Tab = self, Title = o.Title or "Section", Side = side, Rows = {}, Top = 24, Bottom = 10 }, Section)
-    s.Y = s.Top
+    local s = setmetatable({ Window = w, Tab = self, Title = o.Title or "Section", Side = side, Rows = {}, Top = 24, Bottom = 10,
+        MaxRows = tonumber(o.Max) or 3, Scroll = o.Scroll ~= false }, Section)
+    s.Y = 0
     s.H = s.Top + s.Bottom
     local f = New("Frame", { Name = "Section_" .. s.Title, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, s.H), ZIndex = 3, Parent = self.Cols[side] })
     Corner(f, 6)
@@ -2082,15 +2083,118 @@ end
 local RowH = { Toggle = 27, Slider = 36, Dropdown = 44, Button = 30, Label = 20, Color = 27 }
 local RowHC = { Toggle = 21, Slider = 30, Dropdown = 38, Button = 26, Label = 18, Color = 21 }
 
+function Section:_EnsureView()
+    if self.View then return self.View end
+    local v = New("ScrollingFrame", { Name = "Body", BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(0, self.Top),
+        Size = UDim2.new(1, 0, 0, 0), CanvasSize = UDim2.fromOffset(0, 0), ScrollBarThickness = 2, ScrollBarImageColor3 = rgb(255, 255, 255),
+        ScrollBarImageTransparency = 1, ScrollingDirection = Enum.ScrollingDirection.Y, ClipsDescendants = true, ZIndex = 3, Parent = self.Frame })
+    self.View = v
+    self.Y = 0
+    return v
+end
+
+function Section:_Fit()
+    local v = self.View
+    if not v then return end
+    local total, cap = self.Y, 0
+    for i = 1, math.min(self.MaxRows or 3, #self.Rows) do cap = cap + self.Rows[i].H end
+    local h = total
+    if self.Scroll ~= false and total > cap then h = cap end
+    v.Size = UDim2.new(1, 0, 0, h)
+    v.CanvasSize = UDim2.fromOffset(0, total)
+    v.ScrollBarImageTransparency = total > h + 1 and 0.6 or 1
+    v.ScrollingEnabled = total > h + 1
+    self.H = self.Top + h + self.Bottom
+    if self.Tab then self.Tab:_Stack() end
+end
+
+function Section:Tabs(list)
+    local s = self
+    if s.PaneList then return s.PaneList end
+    if type(list) ~= "table" or #list == 0 then return {} end
+
+    local bar = New("Frame", { Name = "SectionTabs", BackgroundTransparency = 1, Position = UDim2.fromOffset(5, 17), Size = UDim2.new(1, -10, 0, 15), ZIndex = 6, Parent = s.Frame })
+    s.Top = 37
+    s.PaneList, s.PaneTabs = {}, {}
+
+    for i, item in ipairs(list) do
+        local title = type(item) == "table" and (item.Title or item.Name) or tostring(item)
+        local b = Btn(bar, { Position = UDim2.new((i - 1) / #list, 0, 0, 0), Size = UDim2.new(1 / #list, -2, 1, 0), ZIndex = 7 })
+        local lbl = Text(b, title, 7, FW.Medium, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 8 })
+        local under = New("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 0), Size = UDim2.new(1, -6, 0, 1),
+            BackgroundColor3 = Mid(), BackgroundTransparency = 1, ZIndex = 8, Parent = b })
+        local view
+        if i == 1 and s.View then
+            view = s.View
+            view.Position = UDim2.fromOffset(0, s.Top)
+            view.Visible = true
+        else
+            view = New("ScrollingFrame", { Name = "Pane_" .. title, BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(0, s.Top),
+                Size = UDim2.new(1, 0, 0, 0), CanvasSize = UDim2.fromOffset(0, 0), ScrollBarThickness = 2, ScrollBarImageColor3 = rgb(255, 255, 255),
+                ScrollBarImageTransparency = 1, ScrollingDirection = Enum.ScrollingDirection.Y, ClipsDescendants = true, Visible = false, ZIndex = 3, Parent = s.Frame })
+        end
+        s.PaneList[i] = { Title = title, View = view, Rows = i == 1 and (s.Rows or {}) or {}, Y = i == 1 and (s.Y or 0) or 0 }
+        s.PaneTabs[i] = { Button = b, Label = lbl, Under = under }
+        OnTheme(function()
+            lbl.TextColor3 = s.Current == i and P().Text or P().Sub
+            under.BackgroundColor3 = Mid()
+        end, b)
+        b.MouseButton1Click:Connect(function() s:SelectPane(i) end)
+        b.MouseEnter:Connect(function() if s.Current ~= i then Tween(lbl, 0.15, { TextColor3 = P().Text }) end end)
+        b.MouseLeave:Connect(function() if s.Current ~= i then Tween(lbl, 0.15, { TextColor3 = P().Sub }) end end)
+    end
+
+    s.Current = 1
+    s.Rows, s.Y, s.View = s.PaneList[1].Rows, s.PaneList[1].Y, s.PaneList[1].View
+    s.View.Visible = true
+    s.PaneTabs[1].Under.BackgroundTransparency = 0
+    s:_Fit()
+    return s.PaneList
+end
+
+function Section:SelectPane(which)
+    local s = self
+    if not s.PaneList then return end
+    local i = which
+    if type(which) == "string" then
+        for k, p in ipairs(s.PaneList) do if p.Title == which then i = k break end end
+    end
+    if type(i) ~= "number" or not s.PaneList[i] or s.Current == i then return end
+    local old = s.PaneList[s.Current]
+    if old then
+        old.Rows, old.Y = s.Rows, s.Y
+        old.View.Visible = false
+    end
+    s.Current = i
+    local p = s.PaneList[i]
+    s.Rows, s.Y, s.View = p.Rows, p.Y, p.View
+    p.View.CanvasPosition = Vector2.new(0, 0)
+    p.View.Visible = true
+    for idx, t in ipairs(s.PaneTabs) do
+        local on = idx == i
+        Tween(t.Label, 0.18, { TextColor3 = on and P().Text or P().Sub })
+        t.Under.BackgroundTransparency = on and 0 or 1
+    end
+    s:_Fit()
+end
+
+function Section:GetPane()
+    if not self.PaneList then return nil end
+    return self.PaneList[self.Current]
+end
+
 function Section:_Row(kind)
     local h = (self.Compact and RowHC or RowH)[kind]
-    local f = New("Frame", { Name = kind, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, self.Y), Size = UDim2.new(1, 0, 0, h), ZIndex = 4, Parent = self.Body or self.Frame })
+    local f = New("Frame", { Name = kind, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, self.Y), Size = UDim2.new(1, 0, 0, h), ZIndex = 4, Parent = self.Body or self:_EnsureView() })
     local r = { Frame = f, H = h, Kind = kind, Section = self, FX = {} }
     self.Y = self.Y + h
-    self.H = self.Y + self.Bottom
     table.insert(self.Rows, r)
-    if self.Tab then self.Tab:_Stack() end
-    if self.OnGrow then self.OnGrow(self.H) end
+    if self.Compact then
+        self.H = self.Y + self.Bottom
+        if self.OnGrow then self.OnGrow(self.H) end
+    else
+        self:_Fit()
+    end
     return r
 end
 local function Register(el, flag, v) if flag then Exora.Flags[flag] = v; Exora.Options[flag] = el end end
