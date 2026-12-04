@@ -2095,7 +2095,11 @@ end
 
 function Section:_Fit()
     local v = self.View
-    if not v then return end
+    if not v then
+        self.H = self.Top + self.Bottom
+        if self.Tab then self.Tab:_Stack() end
+        return
+    end
     local total, cap = self.Y, 0
     for i = 1, math.min(self.MaxRows or 3, #self.Rows) do cap = cap + self.Rows[i].H end
     local h = total
@@ -2137,13 +2141,47 @@ function Section:Tabs(list)
         end
         s.PaneList[i] = { Title = title, View = view, Rows = i == 1 and (s.Rows or {}) or {}, Y = i == 1 and (s.Y or 0) or 0 }
         s.PaneTabs[i] = { Button = b, Label = lbl, Under = under }
+        local function here()
+            for k, t in ipairs(s.PaneTabs) do if t.Button == b then return k end end
+            return i
+        end
         OnTheme(function()
-            lbl.TextColor3 = s.Current == i and P().Text or P().Sub
+            local k = here()
+            lbl.TextColor3 = s.Current == k and P().Text or P().Sub
             under.BackgroundColor3 = Mid()
         end, b)
-        b.MouseButton1Click:Connect(function() s:SelectPane(i) end)
-        b.MouseEnter:Connect(function() if s.Current ~= i then Tween(lbl, 0.15, { TextColor3 = P().Text }) end end)
-        b.MouseLeave:Connect(function() if s.Current ~= i then Tween(lbl, 0.15, { TextColor3 = P().Sub }) end end)
+        b.MouseButton1Click:Connect(function()
+            if s.DragMoved then return end
+            s:SelectPane(here())
+        end)
+        b.MouseEnter:Connect(function() if s.Current ~= here() then Tween(lbl, 0.15, { TextColor3 = P().Text }) end end)
+        b.MouseLeave:Connect(function() if s.Current ~= here() then Tween(lbl, 0.15, { TextColor3 = P().Sub }) end end)
+        b.InputBegan:Connect(function(input)
+            if not IsClick(input) then return end
+            local sp = Vector2.new(input.Position.X, input.Position.Y)
+            local moving, c1, c2 = false
+            c1 = UserInputService.InputChanged:Connect(function(mv)
+                if not IsMove(mv) then return end
+                if not moving and (math.abs(mv.Position.X - sp.X) > 6 or math.abs(mv.Position.Y - sp.Y) > 6) then
+                    moving, s.DragMoved = true, true
+                end
+            end)
+            c2 = UserInputService.InputEnded:Connect(function(up)
+                if not IsClick(up) then return end
+                c1:Disconnect(); c2:Disconnect()
+                if not moving then return end
+                local dx, dy = up.Position.X - sp.X, up.Position.Y - sp.Y
+                task.delay(0.06, function() s.DragMoved = false end)
+                local k = here()
+                if math.abs(dy) > 26 then
+                    s:DetachPane(k, Vector2.new(up.Position.X, up.Position.Y))
+                else
+                    local tw = s.TabW or 60
+                    local shift = math.floor((dx + tw / 2) / tw)
+                    if shift ~= 0 then s:MovePane(k, math.clamp(k + shift, 1, #s.PaneList)) end
+                end
+            end)
+        end)
     end
 
     local function arrow(dir)
@@ -2212,7 +2250,13 @@ function Section:SelectPane(which)
     if type(which) == "string" then
         for k, p in ipairs(s.PaneList) do if p.Title == which then i = k break end end
     end
-    if type(i) ~= "number" or not s.PaneList[i] or s.Current == i then return end
+    if type(i) ~= "number" or not s.PaneList[i] then return end
+    local lifted = s.PaneList[i]
+    if lifted.Detached then
+        if lifted.Raise then lifted.Raise() end
+        return
+    end
+    if s.Current == i then return end
     local old = s.PaneList[s.Current]
     if old then
         old.Rows, old.Y = s.Rows, s.Y
@@ -2235,6 +2279,137 @@ end
 function Section:GetPane()
     if not self.PaneList then return nil end
     return self.PaneList[self.Current]
+end
+
+function Section:_TintTabs()
+    local s = self
+    for idx, t in ipairs(s.PaneTabs or {}) do
+        local p = s.PaneList and s.PaneList[idx]
+        local on = idx == s.Current and not (p and p.Detached)
+        t.Label.TextColor3 = on and P().Text or P().Sub
+        t.Under.BackgroundTransparency = on and 0 or 1
+    end
+end
+
+function Section:MovePane(i, j)
+    local s = self
+    if not s.PaneList or i == j or not s.PaneList[i] or not s.PaneList[j] then return end
+    local pane, tab = table.remove(s.PaneList, i), table.remove(s.PaneTabs, i)
+    table.insert(s.PaneList, j, pane)
+    table.insert(s.PaneTabs, j, tab)
+    for k, p in ipairs(s.PaneList) do if p.View == s.View then s.Current = k break end end
+    s:_LayoutTabs()
+    if s.Current then s:_ScrollToPane(s.Current) end
+    s:_TintTabs()
+end
+
+function Section:DetachPane(i, spawnAt)
+    local s = self
+    local p = s.PaneList and s.PaneList[i]
+    if not p or p.Detached then return end
+    local w = s.Window
+    local sc = (w and w.Scale and w.Scale.Scale) or 1
+    local cam = workspace.CurrentCamera
+    local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+    local at = spawnAt or Vector2.new(vp.X / 2, vp.Y / 2)
+
+    local function here()
+        for k, q in ipairs(s.PaneList) do if q == p then return k end end
+    end
+
+    if s.Current == i then p.Rows, p.Y = s.Rows, s.Y end
+
+    local g = New("ScreenGui", { Name = "ExoraPane_" .. string.sub(HttpService:GenerateGUID(false), 1, 6), ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 9996 })
+    GuiParent(g)
+    local holder = New("Frame", { Name = "Holder", BackgroundTransparency = 1, Size = UDim2.fromOffset(212, 156),
+        Position = UDim2.fromOffset(math.floor(at.X - 106), math.floor(at.Y - 60)), Parent = g })
+    New("UIScale", { Parent = holder, Scale = sc })
+    local card = New("Frame", { Name = "Card", BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ClipsDescendants = false, ZIndex = 3, Parent = holder })
+    Corner(card, 6)
+    local st = Stroke(card, 0.6, 1)
+    OnTheme(function()
+        local th = P()
+        card.BackgroundColor3 = th.Section
+        card.BackgroundTransparency = th.SectionT
+        st.Color = th.Edge
+    end, card)
+
+    local head = New("Frame", { Name = "Head", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 22), ZIndex = 5, Parent = card })
+    local title = Text(head, p.Title, 8, FW.SemiBold, { Position = UDim2.fromOffset(8, 4), Size = UDim2.new(1, -34, 0, 16), ZIndex = 6 })
+    OnTheme(function() title.TextColor3 = P().Text end, title)
+    local shut = Btn(head, { Position = UDim2.new(1, -22, 0, 5), Size = UDim2.fromOffset(15, 12), ZIndex = 7 })
+    local xl = Text(shut, "x", 8, FW.SemiBold, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 8 })
+    OnTheme(function() xl.TextColor3 = P().Sub end, shut)
+    shut.MouseEnter:Connect(function() Tween(xl, 0.15, { TextColor3 = rgb(255, 96, 96) }) end)
+    shut.MouseLeave:Connect(function() xl.TextColor3 = P().Sub end)
+    shut.MouseButton1Click:Connect(function() s:AttachPane(here() or i) end)
+
+    local conns = {}
+    p.Conns = conns
+    local dragging, startPos, startOff
+    table.insert(conns, head.InputBegan:Connect(function(inp)
+        if not IsClick(inp) then return end
+        dragging, startPos, startOff = true, Vector2.new(inp.Position.X, inp.Position.Y), holder.Position
+    end))
+    table.insert(conns, UserInputService.InputChanged:Connect(function(inp)
+        if not dragging or not IsMove(inp) then return end
+        if not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) and inp.UserInputType ~= Enum.UserInputType.Touch then dragging = false return end
+        local d = Vector2.new(inp.Position.X, inp.Position.Y) - startPos
+        holder.Position = UDim2.fromOffset(math.floor(startOff.X.Offset + d.X), math.floor(startOff.Y.Offset + d.Y))
+    end))
+    table.insert(conns, UserInputService.InputEnded:Connect(function(inp)
+        if IsClick(inp) then dragging = false end
+    end))
+
+    p.Detached, p.Gui = true, g
+    p.Raise = function()
+        st.Color = Mid()
+        task.delay(0.35, function() if p.Detached then st.Color = P().Edge end end)
+    end
+
+    local view = p.View
+    view.Parent = card
+    view.Position = UDim2.fromOffset(4, 23)
+    view.Size = UDim2.new(1, -8, 1, -27)
+    view.Visible = true
+    view.ScrollingEnabled = true
+
+    if s.Current == i then
+        local pick
+        for k, q in ipairs(s.PaneList) do if not q.Detached then pick = k break end end
+        if pick then
+            s.Current = nil
+            s:SelectPane(pick)
+        else
+            s.Current, s.Rows, s.Y, s.View = nil, {}, 0, nil
+            s:_Fit()
+        end
+    else
+        s:_TintTabs()
+    end
+end
+
+function Section:AttachPane(i)
+    local s = self
+    local p = s.PaneList and s.PaneList[i]
+    if not p or not p.Detached then return end
+    for _, c in ipairs(p.Conns or {}) do pcall(function() c:Disconnect() end) end
+    p.Conns, p.Detached, p.Raise = nil, nil, nil
+    local view = p.View
+    view.Parent = s.Frame
+    view.Position = UDim2.fromOffset(0, s.Top)
+    view.Size = UDim2.new(1, 0, 0, 0)
+    view.Visible = false
+    if p.Gui then pcall(function() p.Gui:Destroy() end) end
+    p.Gui = nil
+    if s.Current == nil or s.Current == i then
+        s.Current = nil
+        s:SelectPane(i)
+    else
+        s:_LayoutTabs()
+        s:_TintTabs()
+    end
 end
 
 function Section:_Row(kind)
@@ -3045,6 +3220,16 @@ function Window:Destroy()
     if Space3D == self.P3 then Space3D = nil end
     if self.Hud then pcall(function() self.Hud:Destroy() end) end
     if self.HUD then pcall(function() self.HUD:Destroy() end) end
+    for _, pg in ipairs(self.Pages or {}) do
+        for _, tb in ipairs(pg.Tabs or {}) do
+            for _, sec in ipairs(tb.Sections or {}) do
+                for _, p in ipairs(sec.PaneList or {}) do
+                    for _, c in ipairs(p.Conns or {}) do pcall(function() c:Disconnect() end) end
+                    if p.Gui then pcall(function() p.Gui:Destroy() end) end
+                end
+            end
+        end
+    end
     self.Gui:Destroy()
 end
 
