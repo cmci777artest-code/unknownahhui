@@ -3308,6 +3308,18 @@ function HUD:_Box(name, dock, title, icon)
         OnTheme(function() local p = P(); w.TitleL.TextColor3 = p.Text; w.Count.TextColor3 = p.Dim end, w.TitleL)
     end
     self:_EditHandle(w)
+    local grab = New("TextButton", { Name = "Grab", BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ClipsDescendants = false,
+        Size = title and UDim2.new(1, 0, 0, 30) or UDim2.fromScale(1, 1), ZIndex = 4, Parent = w.Bg })
+    grab.InputBegan:Connect(function(i)
+        if not IsClick(i) then return end
+        w.Dragging, w.Grab = true, Vector2.new(i.Position.X, i.Position.Y) - (w.Pos or Vector2.zero)
+    end)
+    w.GrabBtn = grab
+    if title then
+        grab.MouseEnter:Connect(function() Tween(w.TitleL, 0.15, { TextColor3 = Mid() }) end)
+        grab.MouseLeave:Connect(function() Tween(w.TitleL, 0.15, { TextColor3 = P().Text }) end)
+        OnTheme(function() w.TitleL.TextColor3 = P().Text end, grab)
+    end
     self.Widgets[name] = w
     table.insert(self.List, w)
     if dock then table.insert(self.Cols[dock], w) end
