@@ -2373,8 +2373,8 @@ function Section:_SetupResizeGrip()
     s.Grip = g
 end
 
-local RowH = { Toggle = 27, Slider = 36, Dropdown = 44, Button = 30, Label = 20, Color = 27 }
-local RowHC = { Toggle = 21, Slider = 30, Dropdown = 38, Button = 26, Label = 18, Color = 21 }
+local RowH = { Toggle = 27, Slider = 36, Dropdown = 44, Button = 30, Label = 20, Color = 27, Input = 36, Keybind = 30 }
+local RowHC = { Toggle = 21, Slider = 30, Dropdown = 38, Button = 26, Label = 18, Color = 21, Input = 30, Keybind = 26 }
 
 function Section:_EnsureView()
     if self.View then return self.View end
@@ -3412,6 +3412,49 @@ function Section:Dropdown(o)
     end)
     show()
     Register(r, o.Flag, r:Get())
+    return r
+end
+
+function Section:Input(o)
+    o = o or {}
+    local r = self:_Row("Input")
+    local c = self.Compact
+    local ly, fy, fh = c and 7 or 9, c and 15 or 18, c and 18 or 20
+    r.Title = o.Title or "Input"
+    r.Value = o.Default or ""
+    r.Label = Text(r.Frame, r.Title, 8, FW.Medium, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 7, 0, ly), Size = UDim2.fromOffset(Measure(r.Title, 8).X + 4, 14), ZIndex = 5 })
+    local f = New("Frame", { Name = "Field", Position = UDim2.new(0, 7, 0, fy), Size = UDim2.new(1, -14, 0, fh), BackgroundTransparency = 0, ZIndex = 5, Parent = r.Frame })
+    Corner(f, 4)
+    local fs = Stroke(f, 1, 1)
+    local box = New("TextBox", { Name = "Box", BackgroundTransparency = 1, Position = UDim2.fromOffset(8, 0), Size = UDim2.new(1, -16, 1, 0),
+        Text = r.Value, PlaceholderText = o.Placeholder or "", ClearTextOnFocus = false, Font = Enum.Font.BuilderSansMedium, TextSize = 8,
+        TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = rgb(255, 255, 255), ZIndex = 6, Parent = f })
+    r.Field, r.Box = f, box
+    r.FX = { { r.Label, "sub", 11, 22 }, { box, "text", 11, 18 } }
+    local function style(i)
+        local p = P()
+        Set(f, i, 0.2, { BackgroundColor3 = p.Field, BackgroundTransparency = p.FieldT })
+        Set(fs, i, 0.2, { Color = box:IsFocused() and Mid() or p.Edge, Transparency = box:IsFocused() and 0.3 or 1 })
+        Set(r.Label, i, 0.2, { TextColor3 = p.Sub })
+        box.TextColor3 = p.Text
+        box.PlaceholderColor3 = p.Dim
+    end
+    OnTheme(style, r.Frame)
+    function r:Get() return r.Value end
+    function r:Set(v, silent)
+        r.Value = tostring(v or "")
+        box.Text = r.Value
+        if o.Flag then Exora.Flags[o.Flag] = r.Value end
+        if not silent then SafeCall(o.Callback, r.Value) end
+    end
+    box.Focused:Connect(function() style(false) end)
+    box.FocusLost:Connect(function()
+        r.Value = box.Text
+        style(false)
+        if o.Flag then Exora.Flags[o.Flag] = r.Value end
+        SafeCall(o.Callback, r.Value)
+    end)
+    Register(r, o.Flag, r.Value)
     return r
 end
 
