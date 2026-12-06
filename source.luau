@@ -4356,6 +4356,30 @@ function HUD:_Set(w, id, d)
         r.Val = Text(f, "", 7, FW.Medium, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 1), Size = UDim2.fromOffset(70, 20), TextXAlignment = Enum.TextXAlignment.Right })
         r.KeyF, r.KeyT = KeyBox(f)
         r.KeyF.Position = UDim2.new(1, 0, 0, 11)
+        r.StopBtn = Btn(f, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0, 11), Size = UDim2.fromOffset(28, 14), BackgroundTransparency = 0, ZIndex = 10, Visible = false })
+        Corner(r.StopBtn, 4)
+        r.StopSt = Stroke(r.StopBtn, 0.85, 1)
+        r.StopT = Text(r.StopBtn, "해제", 7, FW.SemiBold, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 11 })
+        OnTheme(function()
+            local q = P()
+            r.StopBtn.BackgroundColor3, r.StopBtn.BackgroundTransparency = q.Field, q.FieldT
+            r.StopSt.Color = q.Edge
+            r.StopT.TextColor3 = q.Sub
+        end, r.StopBtn)
+        r.StopBtn.MouseEnter:Connect(function()
+            Tween(r.StopSt, 0.15, { Color = rgb(255, 92, 92), Transparency = 0.3 })
+            Tween(r.StopT, 0.15, { TextColor3 = rgb(255, 96, 96) })
+        end)
+        r.StopBtn.MouseLeave:Connect(function()
+            Tween(r.StopSt, 0.15, { Color = P().Edge, Transparency = 0.85 })
+            Tween(r.StopT, 0.15, { TextColor3 = P().Sub })
+        end)
+        r.StopBtn.MouseButton1Click:Connect(function()
+            if r.D and r.D.OnStop then
+                SafeCall(r.D.OnStop)
+                if self.Flush then task.defer(self.Flush) end
+            end
+        end)
         if d.Progress then
             r.Track = New("Frame", { BorderSizePixel = 0, BackgroundColor3 = p.Track, BackgroundTransparency = p.TrackT, Position = UDim2.fromOffset(16, 24), Size = UDim2.new(1, -16, 0, 2), Parent = f })
             Corner(r.Track)
@@ -4388,23 +4412,34 @@ function HUD:_Set(w, id, d)
     if r.Ico then r.Ico.ImageColor3 = on and Mid() or p.Sub end
     r.Val.Text = d.Value or ""
     r.Val.TextColor3 = d.Hot and Mid() or p.Dim
+    local rightOff = 0
+    if d.OnStop then
+        r.StopBtn.Visible = true
+        rightOff = 34
+    else
+        r.StopBtn.Visible = false
+    end
     local kw = 0
     if d.Key and d.Key ~= "" then
         r.KeyF.Visible = true
         if r.KeyT.Text ~= d.Key then r.KeyT.Text = d.Key end
-        kw = HSize(d.Key, 7, true).X + 12
-        r.KeyF.Size = UDim2.fromOffset(math.max(kw, 18), 14)
-        r.Val.Position = UDim2.new(1, -(math.max(kw, 18) + 6), 0, 1)
+        kw = math.max(HSize(d.Key, 7, true).X + 12, 18)
+        r.KeyF.Size = UDim2.fromOffset(kw, 14)
+        r.KeyF.Position = UDim2.new(1, -rightOff, 0, 11)
+        rightOff = rightOff + kw + 6
     else
         r.KeyF.Visible = false
-        r.Val.Position = UDim2.new(1, 0, 0, 1)
     end
+    r.Val.Position = UDim2.new(1, -rightOff, 0, 1)
+    local valW = r.Val.Text ~= "" and (HSize(r.Val.Text, 7).X + 8) or 0
+    r.Val.Size = UDim2.fromOffset(math.max(valW, 40), 20)
+    r.Name.Size = UDim2.new(1, -(18 + rightOff + valW), 0, 20)
     if r.Fill then
         local v = math.clamp(d.Progress or 0, 0, 1)
         r.Fill.Size = UDim2.fromScale(v, 1)
         r.Knob.Position = UDim2.fromScale(v, 0.5)
     end
-    r.W = 16 + HSize(r.Name.Text, 8).X + (r.Val.Text ~= "" and HSize(r.Val.Text, 7).X + 14 or 0) + (kw > 0 and math.max(kw, 18) + 8 or 0) + 30
+    r.W = 16 + HSize(r.Name.Text, 8).X + (r.Val.Text ~= "" and HSize(r.Val.Text, 7).X + 12 or 0) + rightOff + 28
 end
 function HUD:_Remove(w, id) local r = w.Rows[id]; if r then r.Dying = true end end
 function HUD:_Sync(w, list)
@@ -4732,8 +4767,28 @@ function HUD:_StepToasts(dt, vp, S, k)
     end
 end
 
-function HUD:AddModule(name, _, key) self.Extra[name] = key or false end
-function HUD:RemoveModule(name) self.Extra[name] = nil end
+function HUD:AddModule(name, info, key, onStop)
+    if type(info) == "table" then
+        self.Extra[name] = { Id = name, Name = info.Name or name, Value = info.Value, Key = info.Key, Icon = info.Icon, OnStop = info.OnStop }
+    elseif type(info) == "function" then
+        self.Extra[name] = { Id = name, Name = name, OnStop = info }
+    else
+        self.Extra[name] = { Id = name, Name = (type(info) == "string" and info ~= "") and info or name, Key = key or nil, OnStop = onStop }
+    end
+    if self.Flush then self.Flush() end
+end
+function HUD:RemoveModule(name)
+    self.Extra[name] = nil
+    if self.Flush then self.Flush() end
+end
+function HUD:SetModulesEnabled(v)
+    self.ModulesEnabled = v ~= false
+    if not self.ModulesEnabled then
+        self:Show("Modules", false)
+    elseif self.Flush then
+        self.Flush()
+    end
+end
 function HUD:AddKeybind(name, _, key) self.ExtraBinds[name] = key or false end
 function HUD:RemoveKeybind(name) self.ExtraBinds[name] = nil end
 function HUD:AddSpectator(name, since) self.Specs[name] = since or os.clock() end
@@ -4788,7 +4843,7 @@ function Window:Indicators(o)
         for _, d in ipairs(root:GetChildren()) do if string.sub(d.Name, 1, 8) == "ExoraHUD" then d:Destroy() end end
     end)
     local H = setmetatable({ Win = self, Widgets = {}, List = {}, Cols = { Left = {}, Right = {} }, Toasts = {}, Conns = {}, Alive = true,
-        Extra = {}, ExtraBinds = {}, Specs = {}, CDs = {}, CDOrder = {}, Scale = o.Scale or 1, S = 1,
+        Extra = {}, ExtraBinds = {}, Specs = {}, CDs = {}, CDOrder = {}, Scale = o.Scale or 1, S = 1, ModulesEnabled = o.ModulesEnabled ~= false,
         Title = o.Title or self.Title, Sub = o.Subtitle or self.Subtitle }, HUD)
     H.Gui = HudGui("ExoraHUD", 9997)
     self.HUD = H
@@ -4803,26 +4858,46 @@ function Window:Indicators(o)
         acc = acc + dt
         if acc < 0.1 then return end
         acc = 0
-        local binds, mods = {}, {}
+        local binds, ml = {}, {}
         for _, r in ipairs(self.Toggles) do
             local key = r.Key and r.Key ~= "None" and r.Key or nil
             for _, b in ipairs(self.Bindings) do if b.Row == r then key = b.Combo end end
-            if r.Value and (r.Indicator or key) then mods[r.Title] = key or false end
+            if r.Key ~= nil then
+                if r.Value and r.KeyActive and r.Indicator ~= false then
+                    table.insert(ml, { Id = "t_" .. r.Title, Name = r.Title, Key = key, OnStop = function() r:SetKeyActive(false) end })
+                end
+            elseif r.Value and (r.Indicator or key) then
+                table.insert(ml, { Id = "t_" .. r.Title, Name = r.Title, Key = key, OnStop = function() r:Set(false) end })
+            end
             if r.Value and key then
                 table.insert(binds, { Id = "t" .. r.Title, Name = r.Title, Key = key, Value = r.Mode and string.lower(r.Mode) or "toggle", Active = r.Key == nil or r.KeyActive })
             end
         end
         for _, k in ipairs(self.Keybinds or {}) do
-            if k.Active and k.Mode ~= "Always" and k.Indicator ~= false then mods[k.Title] = (k.Key ~= "None" and k.Key) or false end
+            if k.Active and k.Mode ~= "Always" and k.Indicator ~= false then
+                table.insert(ml, { Id = "k_" .. k.Title, Name = k.Title, Key = (k.Key ~= "None" and k.Key) or nil, OnStop = function() k:SetActive(false) end })
+            end
             if k.Active and k.Key ~= "None" then table.insert(binds, { Id = "k" .. k.Title, Name = k.Title, Key = k.Key, Value = string.lower(k.Mode) }) end
         end
         for name, key in pairs(H.ExtraBinds) do table.insert(binds, { Id = "x" .. name, Name = name, Key = key or nil }) end
-        for name, key in pairs(H.Extra) do mods[name] = key end
+        for id, m in pairs(H.Extra) do
+            if type(m) == "table" then
+                table.insert(ml, { Id = "m_" .. id, Name = m.Name or id, Value = m.Value, Key = m.Key, Icon = m.Icon, OnStop = m.OnStop })
+            else
+                table.insert(ml, { Id = "m_" .. id, Name = id, Key = m or nil })
+            end
+        end
         H:_Sync(kb, binds)
-        local ml = {}
-        for name, key in pairs(mods) do table.insert(ml, { Id = name, Name = name, Key = key or nil }) end
         table.sort(ml, function(a, b) return a.Name < b.Name end)
         H:_Sync(md, ml)
+        local wantMod = H.ModulesEnabled and (#ml > 0)
+        if wantMod ~= md.Visible then
+            H:Show("Modules", wantMod)
+        end
+    end
+    H.Flush = function()
+        acc = 1
+        kb.Step(kb, 0.2)
     end
 
     table.insert(H.Conns, RunService.Heartbeat:Connect(function(dt) if not kb.Visible then kb.Step(kb, dt) end end))
