@@ -40,6 +40,7 @@ end
 Exora._ToSurface = ToSurface
 
 local rgb = Color3.fromRGB
+local KP = NumberSequenceKeypoint.new
 local Palette = {
     Dark = {
         Win = rgb(18, 17, 20), WinT = 0.05, Panel = rgb(18, 17, 20), PanelT = 0.04, Edge = rgb(255, 255, 255), EdgeT = 0.93,
@@ -365,7 +366,7 @@ RunService.Heartbeat:Connect(function(dt)
 end)
 
 local L = {
-    W = 640, H = 480, Pad = 160, Radius = 8, MinW = 400, MaxW = 1400, MinH = 300, MaxH = 900,
+    W = 900, H = 640, Pad = 160, Radius = 8, MinW = 400, MaxW = 2400, MinH = 300, MaxH = 1600,
     HeaderH = 38, HeaderOutW = 292, HeaderOutH = 27, HeaderVW = 62, HeaderVH = 250, HeaderInW = 64,
     NavW = 52, NavStep = 40.5, NavHStep = 40, NavHH = 44,
     TabsH = 46, TabsBH = 42, TabsOutH = 44, TabStep = 66, TabW = 58, TabH = 34, TabsVW = 58, TabVW = 46, TabVH = 30, TabVStep = 36,
@@ -397,9 +398,16 @@ end
 
 function Exora:CreateWindow(o)
     o = o or {}
+    local cam = workspace.CurrentCamera
+    local autoScale = o.Scale or (cam and math.clamp(cam.ViewportSize.Y / 720 * 1.0, 0.85, 2.2) or 1.5)
+    local userScale = math.clamp(o.Size or 1, 0.5, 1.6)
+    local viewScale = autoScale * userScale
+    local vp = cam and cam.ViewportSize or Vector2.new(1920, 1080)
+    local defW = math.max(L.MinW, math.min(L.MaxW, math.floor((vp.X - 160) / viewScale)))
+    local defH = math.max(L.MinH, math.min(L.MaxH, math.floor((vp.Y - 60) / viewScale)))
     local self = setmetatable({ Pages = {}, Connections = {}, Toggles = {}, Popups = {}, Bindings = {}, Held = {},
         Zones = { Header = o.Header or "Top", Nav = o.Nav or "LeftOut", Tabs = o.Tabs or "Top" }, Pinned = false,
-        W = math.clamp(o.Width or L.W, L.MinW, L.MaxW), H = math.clamp(o.Height or L.H, L.MinH, L.MaxH), Tilt = 0, SwayX = 0, SwayY = 0, ParX = 0, ParY = 0 }, Window)
+        W = math.clamp(o.Width or defW, L.MinW, L.MaxW), H = math.clamp(o.Height or defH, L.MinH, L.MaxH), Tilt = 0, SwayX = 0, SwayY = 0, ParX = 0, ParY = 0 }, Window)
     Exora._Window = self
     self.Title, self.Subtitle = o.Title or "Exora", o.Subtitle or "internal"
     self.ToggleKey = o.ToggleKey or Enum.KeyCode.RightShift
@@ -2180,33 +2188,6 @@ function Tab:Section(o)
     s.Frame = f
     s.Stroke = st
     s.TitleLabel = Text(f, s.Title, 8, FW.SemiBold, { Position = UDim2.fromOffset(8, 3), Size = UDim2.fromOffset(Measure(s.Title, 8, FW.SemiBold).X + 6, 15), ZIndex = 4 })
-    local popBtn = Btn(f, { Name = "PopOut", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -5, 0, 4), Size = UDim2.fromOffset(13, 13), ZIndex = 8 })
-    local popBox = New("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(2, 3), Size = UDim2.fromOffset(8, 8), ZIndex = 8, Parent = popBtn })
-    local popBoxSt = Stroke(popBox, 0.45, 1)
-    local popTop = New("Frame", { BorderSizePixel = 0, Position = UDim2.fromOffset(5, 1), Size = UDim2.fromOffset(6, 6), BackgroundColor3 = rgb(255, 255, 255), BackgroundTransparency = 1, ZIndex = 9, Parent = popBtn })
-    local popBarH = New("Frame", { BorderSizePixel = 0, Position = UDim2.fromOffset(2, 0), Size = UDim2.fromOffset(4, 1), ZIndex = 9, Parent = popTop })
-    local popBarV = New("Frame", { BorderSizePixel = 0, Position = UDim2.fromOffset(5, 0), Size = UDim2.fromOffset(1, 4), ZIndex = 9, Parent = popTop })
-    s.PopBtn = popBtn
-    local popHot = false
-    local function paintPop(t)
-        local c = popHot and Mid() or P().Sub
-        local tr = popHot and 0.1 or 0.55
-        if t then
-            Tween(popBoxSt, t, { Color = c, Transparency = tr })
-            Tween(popBarH, t, { BackgroundColor3 = c, BackgroundTransparency = tr })
-            Tween(popBarV, t, { BackgroundColor3 = c, BackgroundTransparency = tr })
-        else
-            popBoxSt.Color, popBoxSt.Transparency = c, tr
-            popBarH.BackgroundColor3, popBarH.BackgroundTransparency = c, tr
-            popBarV.BackgroundColor3, popBarV.BackgroundTransparency = c, tr
-        end
-    end
-    popBtn.MouseEnter:Connect(function() popHot = true; paintPop(0.15) end)
-    popBtn.MouseLeave:Connect(function() popHot = false; paintPop(0.2) end)
-    popBtn.MouseButton1Click:Connect(function()
-        local ap, as = s.Frame.AbsolutePosition, s.Frame.AbsoluteSize
-        s:Detach(Vector2.new(ap.X + as.X / 2 + 24, ap.Y + 24))
-    end)
 
     s:_SetupHeaderDrag()
     s:_SetupResizeGrip()
@@ -2216,7 +2197,6 @@ function Tab:Section(o)
         Set(f, i, 0.3, { BackgroundColor3 = p.Section, BackgroundTransparency = p.SectionT })
         Set(st, i, 0.3, { Color = p.Edge, Transparency = p.SectionEdgeT })
         s.TitleLabel.TextColor3 = p.Text
-        paintPop()
     end, f)
     table.insert(self.Sections, s)
     self:_Stack()
@@ -2241,9 +2221,9 @@ end
 function Section:_SetupHeaderDrag()
     local s = self
     local w = s.Window
-    local handle = Btn(s.Frame, { Name = "SecDrag", Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, -22, 0, 19), ZIndex = 6 })
+    local handle = Btn(s.Frame, { Name = "SecDrag", Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 19), ZIndex = 6 })
     s.HeadDrag = handle
-    local down, start, dragging, pill, candSide, candIdx, wantDetach = false
+    local down, start, dragging, pill, candSide, candIdx = false
     handle.InputBegan:Connect(function(i)
         if IsClick(i) and not s.Detached then
             down, start, dragging = true, RawV2(i), false
@@ -2269,48 +2249,35 @@ function Section:_SetupHeaderDrag()
         end
         local ovPos = w.Overlay.AbsolutePosition
         pill.Position = UDim2.fromOffset(pos.X - ovPos.X + 10, pos.Y - ovPos.Y + 8)
-        local wp, ws = w.Win.AbsolutePosition, w.Win.AbsoluteSize
-        local out = pos.X < wp.X - 18 or pos.X > wp.X + ws.X + 18 or pos.Y < wp.Y - 18 or pos.Y > wp.Y + ws.Y + 18
-        wantDetach = out
-        if out then
-            w.Ghost.Visible = false
-            candSide, candIdx = nil, nil
-            local txt = "Detach " .. s.Title
-            pill._txt.Text = txt
-            pill.Size = UDim2.fromOffset(Measure(txt, pill._ts, FW.SemiBold).X + 16 * pill._sc, 18 * pill._sc)
-        else
-            pill._txt.Text = s.Title
-            pill.Size = UDim2.fromOffset(Measure(s.Title, pill._ts, FW.SemiBold).X + 16 * pill._sc, 18 * pill._sc)
-            local tab = s.Tab
-            local sc = math.max(0.01, w.Scale.Scale)
-            local usableW = tab:_UsableW()
-            local halfW = math.floor((usableW - L.ColGap) / 2)
-            local relX = (pos.X - w.Scroll.AbsolutePosition.X) / sc
-            candSide = relX < usableW / 2 and "Left" or "Right"
-            local colList = {}
-            for _, sec in ipairs(tab.Sections) do
-                if sec ~= s and not sec.Detached and sec.Side == candSide then
-                    table.insert(colList, sec)
-                end
+        local tab = s.Tab
+        local sc = math.max(0.01, w.Scale.Scale)
+        local usableW = tab:_UsableW()
+        local halfW = math.floor((usableW - L.ColGap) / 2)
+        local relX = (pos.X - w.Scroll.AbsolutePosition.X) / sc
+        candSide = relX < usableW / 2 and "Left" or "Right"
+        local colList = {}
+        for _, sec in ipairs(tab.Sections) do
+            if sec ~= s and not sec.Detached and sec.Side == candSide then
+                table.insert(colList, sec)
             end
-            local slot = #colList + 1
-            for k, sec in ipairs(colList) do
-                local cy = sec.Frame.AbsolutePosition.Y + sec.Frame.AbsoluteSize.Y / 2
-                if pos.Y < cy then slot = k break end
-            end
-            candIdx = slot
-            local gy = 0
-            for k = 1, slot - 1 do
-                gy = gy + colList[k].H + L.SecGap
-            end
-            local gx = candSide == "Left" and 4 or (4 + halfW + L.ColGap)
-            local gw = s.CustomW and math.clamp(s.CustomW, 140, usableW) or halfW
-            local sp = (tab.Root.AbsolutePosition - w.Root.AbsolutePosition) / sc
-            w.Ghost.Visible = true
-            w.Ghost.ZIndex = 20
-            w.Ghost.Position = UDim2.fromOffset(sp.X + gx, sp.Y + gy)
-            w.Ghost.Size = UDim2.fromOffset(gw, math.min(s.H, 160))
         end
+        local slot = #colList + 1
+        for k, sec in ipairs(colList) do
+            local cy = sec.Frame.AbsolutePosition.Y + sec.Frame.AbsoluteSize.Y / 2
+            if pos.Y < cy then slot = k break end
+        end
+        candIdx = slot
+        local gy = 0
+        for k = 1, slot - 1 do
+            gy = gy + colList[k].H + L.SecGap
+        end
+        local gx = candSide == "Left" and 4 or (4 + halfW + L.ColGap)
+        local gw = s.CustomW and math.clamp(s.CustomW, 140, usableW) or halfW
+        local sp = (tab.Root.AbsolutePosition - w.Root.AbsolutePosition) / sc
+        w.Ghost.Visible = true
+        w.Ghost.ZIndex = 20
+        w.Ghost.Position = UDim2.fromOffset(sp.X + gx, sp.Y + gy)
+        w.Ghost.Size = UDim2.fromOffset(gw, math.min(s.H, 160))
     end))
     table.insert(s.Conns, UserInputService.InputEnded:Connect(function(i)
         if not down or not IsClick(i) then return end
@@ -2319,11 +2286,6 @@ function Section:_SetupHeaderDrag()
         dragging = false
         w.Ghost.Visible = false
         if pill then pill:Destroy(); pill = nil end
-        if wantDetach then
-            wantDetach = false
-            s:Detach(RawV2(i))
-            return
-        end
         if candSide and candIdx then
             local tab = s.Tab
             local cur = table.find(tab.Sections, s)
@@ -2621,6 +2583,16 @@ function Section:Tabs(list)
         s.ArrowL.Visible, s.ArrowR.Visible = over, over
     end
     wrap:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() s:_LayoutTabs() end)
+    table.insert(s.Conns, UserInputService.InputChanged:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseWheel and s.TabWrap and s.TabWrap.Visible and Inside(s.TabWrap, RawV2(inp)) then
+            local max = math.max(0, strip.CanvasSize.X.Offset - strip.AbsoluteSize.X)
+            if max > 0 then
+                local step = (s.TabW or 50)
+                local nx = math.clamp(strip.CanvasPosition.X - inp.Position.Z * step, 0, max)
+                Tween(strip, 0.16, { CanvasPosition = Vector2.new(nx, 0) })
+            end
+        end
+    end))
     task.defer(function() s:_LayoutTabs() end)
 
     s.Current = 1
