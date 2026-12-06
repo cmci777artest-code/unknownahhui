@@ -2,7 +2,7 @@
 
 local cloneref = cloneref or function(o) return o end
 local function Svc(n) return cloneref(game:GetService(n)) end
-local Exora = { Version = "1.27.1", Flags = {}, Options = {}, _Hooks = {} }
+local Exora = { Version = "1.28.0", Flags = {}, Options = {}, _Hooks = {} }
 
 local Players, TweenService, UserInputService = Svc("Players"), Svc("TweenService"), Svc("UserInputService")
 local RunService, TextService, HttpService, CoreGui = Svc("RunService"), Svc("TextService"), Svc("HttpService"), Svc("CoreGui")
@@ -365,7 +365,7 @@ RunService.Heartbeat:Connect(function(dt)
 end)
 
 local L = {
-    W = 448, H = 359, Pad = 160, Radius = 8, MinW = 400, MaxW = 1000, MinH = 300, MaxH = 760,
+    W = 640, H = 480, Pad = 160, Radius = 8, MinW = 400, MaxW = 1400, MinH = 300, MaxH = 900,
     HeaderH = 38, HeaderOutW = 292, HeaderOutH = 27, HeaderVW = 62, HeaderVH = 250, HeaderInW = 64,
     NavW = 52, NavStep = 40.5, NavHStep = 40, NavHH = 44,
     TabsH = 46, TabsBH = 42, TabsOutH = 44, TabStep = 66, TabW = 58, TabH = 34, TabsVW = 58, TabVW = 46, TabVH = 30, TabVStep = 36,
@@ -467,6 +467,14 @@ function Exora:CreateWindow(o)
     self.Overlay = New("Frame", { Name = "Overlay", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 20, Parent = gui })
     self.Catcher = Btn(self.Overlay, { Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 1 })
     self.Catcher.MouseButton1Down:Connect(function() self:ClosePopups() end)
+    self.FloatPopupGui = New("ScreenGui", { Name = "ExoraFloatPop_" .. string.sub(HttpService:GenerateGUID(false), 1, 6), ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 10002 })
+    GuiParent(self.FloatPopupGui)
+    self.FloatOverlay = New("Frame", { Name = "FloatOverlay", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 20, Parent = self.FloatPopupGui })
+    self.FloatCatcher = Btn(self.FloatOverlay, { Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 1 })
+    self.FloatCatcher.MouseButton1Down:Connect(function() self:ClosePopups() end)
+    self.FloatCards = {}
+    self.FloatTopOrder = 9996
     self.FX = New("Frame", { Name = "FX", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 40, Parent = gui })
     self.Pool = {}
 
@@ -797,6 +805,7 @@ function Window:_Apply(Z, t, skip)
         elseif name == "Nav" then self:_LayoutNav(r[3], r[4], vertical, t)
         else self:_LayoutTabs(r[3], r[4], vertical, t) end
     end
+    if self.CurrentTab then self.CurrentTab:_Stack() end
     task.delay(t + 0.02, function() self:_ScrollBar() end)
     return R
 end
@@ -1254,6 +1263,9 @@ function Window:SetScale(v, instant)
             local cy = math.clamp(p.Y.Scale * vp.Y + p.Y.Offset, math.min(half.Y, vp.Y / 2), math.max(vp.Y - half.Y, vp.Y / 2))
             self.Holder.Position = UDim2.new(0, cx, 0, cy)
         end
+    end
+    for _, fc in ipairs(self.FloatCards or {}) do
+        if fc.Scale and fc.Gui and fc.Gui.Parent then fc.Scale.Scale = self.ViewScale end
     end
     SafeCall(self.OnScale, v)
 end
@@ -1972,8 +1984,7 @@ function Page:Tab(o)
     b.MouseLeave:Connect(function() if self.CurrentTab ~= t then Tween(t.Label, 0.2, { TextColor3 = P().Sub }) end end)
 
     t.Root = New("Frame", { Name = "Tab_" .. self.Title .. "_" .. t.Title, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 10), Visible = false, ZIndex = 3, Parent = w.Scroll })
-    t.Cols.Left = New("Frame", { Name = "Left", BackgroundTransparency = 1, Position = UDim2.fromOffset(4, 0), Size = UDim2.new(0.5, -4 - L.ColGap / 2, 1, 0), ZIndex = 3, Parent = t.Root })
-    t.Cols.Right = New("Frame", { Name = "Right", BackgroundTransparency = 1, Position = UDim2.new(0.5, L.ColGap / 2, 0, 0), Size = UDim2.new(0.5, -4 - L.ColGap / 2, 1, 0), ZIndex = 3, Parent = t.Root })
+    t.Cols = {}
     w:_Reflow(true)
     if not self.CurrentTab then
         self.CurrentTab = t
@@ -2015,37 +2026,132 @@ function Tab:_Show(instant)
     if instant then return end
 
     for i, sec in ipairs(self.Sections) do
-        local f = sec.Frame
-        f.Visible = false
-        local y = f.Position.Y.Offset
-        task.delay(0.04 + 0.035 * i, function()
-            if w.CurrentTab ~= self then f.Visible = true return end
-            f.Position = UDim2.fromOffset(-8, y)
-            f.Visible = true
-            Tween(f, 0.35, { Position = UDim2.fromOffset(0, y) })
-        end)
+        if not sec.Detached then
+            local f = sec.Frame
+            f.Visible = false
+            local x, y = f.Position.X.Offset, f.Position.Y.Offset
+            task.delay(0.04 + 0.035 * i, function()
+                if sec.Detached then return end
+                if w.CurrentTab ~= self then f.Visible = true return end
+                f.Position = UDim2.fromOffset(x - 8, y)
+                f.Visible = true
+                Tween(f, 0.35, { Position = UDim2.fromOffset(x, y) })
+            end)
+        end
     end
     task.delay(0.03, function() if w.CurrentTab == self then w:_Burst(w:_TabRects(self), "in") end end)
 end
 
+function Tab:_UsableW()
+    local w = self.Window
+    local sc = math.max(0.01, (w.Scale and w.Scale.Scale) or 1)
+    local rw = (self.Root and self.Root.AbsoluteSize.X or 0) / sc
+    if rw < 50 then
+        local c = w.ContentRect
+        rw = c and (c.w + 8) or (w.W - 30)
+    end
+    return math.max(200, math.floor(rw - 8))
+end
+
 function Tab:_Stack()
-    local maxY = 0
-    for _, side in ipairs({ "Left", "Right" }) do
-        local y = 0
-        for _, s in ipairs(self.Sections) do
-            if s.Side == side then
-                s.Frame.Position = UDim2.fromOffset(0, y)
-                s.Frame.Size = UDim2.new(1, 0, 0, s.H)
-                y = y + s.H + L.SecGap
+    local usableW = self:_UsableW()
+    local halfW = math.floor((usableW - L.ColGap) / 2)
+    local yL, yR = 0, 0
+    local leftPlaced = {}
+
+    for _, s in ipairs(self.Sections) do
+        if s.Detached then
+            s.Frame.Visible = false
+        else
+            s.Frame.Visible = true
+            local side = s.Side
+            if side == "Full" then
+                local y = math.max(yL, yR)
+                local sw = s.CustomW and math.clamp(s.CustomW, 140, usableW) or usableW
+                s.Frame.Position = UDim2.fromOffset(4, y)
+                s.Frame.Size = UDim2.fromOffset(sw, s.H)
+                s._X, s._Y, s._W = 4, y, sw
+                yL = y + s.H + L.SecGap
+                yR = yL
+                table.insert(leftPlaced, { y1 = y, y2 = y + s.H, endX = sw })
+            elseif side == "Left" then
+                local sw = s.CustomW and math.clamp(s.CustomW, 140, usableW) or halfW
+                local full = sw > usableW - L.ColGap - 140
+                if full then
+                    local y = math.max(yL, yR)
+                    local wFull = (sw >= usableW - 24) and usableW or sw
+                    s.Frame.Position = UDim2.fromOffset(4, y)
+                    s.Frame.Size = UDim2.fromOffset(wFull, s.H)
+                    s._X, s._Y, s._W = 4, y, wFull
+                    yL = y + s.H + L.SecGap
+                    yR = yL
+                    table.insert(leftPlaced, { y1 = y, y2 = y + s.H, endX = wFull })
+                else
+                    local y = yL
+                    s.Frame.Position = UDim2.fromOffset(4, y)
+                    s.Frame.Size = UDim2.fromOffset(sw, s.H)
+                    s._X, s._Y, s._W = 4, y, sw
+                    yL = y + s.H + L.SecGap
+                    table.insert(leftPlaced, { y1 = y, y2 = y + s.H, endX = sw })
+                end
             end
         end
-        maxY = math.max(maxY, y)
     end
+
+    for _, s in ipairs(self.Sections) do
+        if not s.Detached and s.Side == "Right" then
+            local leftEnd = halfW
+            for _, lp in ipairs(leftPlaced) do
+                if lp.y2 > yR and lp.y1 < yR + s.H then
+                    leftEnd = math.max(leftEnd, lp.endX)
+                end
+            end
+            local rx = 4 + leftEnd + L.ColGap
+            local avail = usableW - leftEnd - L.ColGap
+            local sw, sx
+            if s.CustomW then
+                sw = math.clamp(s.CustomW, 140, usableW)
+                if sw <= avail then
+                    sx = rx
+                else
+                    local exactLeftEnd = 0
+                    for _, lp in ipairs(leftPlaced) do
+                        if lp.y2 > yR and lp.y1 < yR + s.H then
+                            exactLeftEnd = math.max(exactLeftEnd, lp.endX)
+                        end
+                    end
+                    if exactLeftEnd > 0 and exactLeftEnd + L.ColGap + sw <= usableW then
+                        sx = 4 + usableW - sw
+                    elseif exactLeftEnd == 0 then
+                        sx = 4 + math.max(0, usableW - sw)
+                    else
+                        yR = math.max(yR, yL)
+                        sx = math.max(4, 4 + usableW - sw)
+                    end
+                end
+            else
+                if avail < 140 then
+                    yR = math.max(yR, yL)
+                    sx = 4 + halfW + L.ColGap
+                    sw = usableW - halfW - L.ColGap
+                else
+                    sx = rx
+                    sw = avail
+                end
+            end
+            s.Frame.Position = UDim2.fromOffset(sx, yR)
+            s.Frame.Size = UDim2.fromOffset(sw, s.H)
+            s._X, s._Y, s._W = sx, yR, sw
+            yR = yR + s.H + L.SecGap
+        end
+    end
+
+    local maxY = math.max(yL, yR)
     self.Root.Size = UDim2.new(1, 0, 0, maxY + 6)
     local w = self.Window
     if w.CurrentTab == self then
         w.CanvasH = maxY
-        w.Scroll.CanvasSize = UDim2.fromOffset(0, (maxY + 6) * 1)
+        w.Scroll.CanvasSize = UDim2.fromOffset(0, maxY + 6)
         w:_ScrollBar()
     end
 end
@@ -2054,30 +2160,257 @@ function Tab:Section(o)
     if type(o) == "string" then o = { Title = o } end
     o = o or {}
     local side = o.Side
-    if side ~= "Left" and side ~= "Right" then
+    if side ~= "Left" and side ~= "Right" and side ~= "Full" then
         local l, r = 0, 0
-        for _, s in ipairs(self.Sections) do if s.Side == "Left" then l = l + s.H else r = r + s.H end end
+        for _, s in ipairs(self.Sections) do
+            if not s.Detached then
+                if s.Side == "Left" then l = l + s.H elseif s.Side == "Right" then r = r + s.H end
+            end
+        end
         side = l <= r and "Left" or "Right"
     end
     local w = self.Window
     local s = setmetatable({ Window = w, Tab = self, Title = o.Title or "Section", Side = side, Rows = {}, Top = 24, Bottom = 10,
-        MaxRows = tonumber(o.Max) or 3, Scroll = o.Scroll ~= false }, Section)
+        MaxRows = tonumber(o.Max) or 3, Scroll = o.Scroll == true or o.Max ~= nil, CustomW = tonumber(o.Width), CustomH = tonumber(o.Height), Conns = {} }, Section)
     s.Y = 0
     s.H = s.Top + s.Bottom
-    local f = New("Frame", { Name = "Section_" .. s.Title, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, s.H), ZIndex = 3, Parent = self.Cols[side] })
+    local f = New("Frame", { Name = "Section_" .. s.Title, BorderSizePixel = 0, Size = UDim2.fromOffset(200, s.H), ZIndex = 3, Parent = self.Root })
     Corner(f, 6)
     local st = Stroke(f, 0.95, 1)
     s.Frame = f
-    s.TitleLabel = Text(f, s.Title, 8, FW.SemiBold, { Position = UDim2.fromOffset(7, 3), Size = UDim2.fromOffset(Measure(s.Title, 8, FW.SemiBold).X + 4, 16), ZIndex = 4 })
+    s.Stroke = st
+    s.TitleLabel = Text(f, s.Title, 8, FW.SemiBold, { Position = UDim2.fromOffset(8, 3), Size = UDim2.fromOffset(Measure(s.Title, 8, FW.SemiBold).X + 6, 15), ZIndex = 4 })
+    local popBtn = Btn(f, { Name = "PopOut", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -5, 0, 4), Size = UDim2.fromOffset(13, 13), ZIndex = 8 })
+    local popBox = New("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(2, 3), Size = UDim2.fromOffset(8, 8), ZIndex = 8, Parent = popBtn })
+    local popBoxSt = Stroke(popBox, 0.45, 1)
+    local popTop = New("Frame", { BorderSizePixel = 0, Position = UDim2.fromOffset(5, 1), Size = UDim2.fromOffset(6, 6), BackgroundColor3 = rgb(255, 255, 255), BackgroundTransparency = 1, ZIndex = 9, Parent = popBtn })
+    local popBarH = New("Frame", { BorderSizePixel = 0, Position = UDim2.fromOffset(2, 0), Size = UDim2.fromOffset(4, 1), ZIndex = 9, Parent = popTop })
+    local popBarV = New("Frame", { BorderSizePixel = 0, Position = UDim2.fromOffset(5, 0), Size = UDim2.fromOffset(1, 4), ZIndex = 9, Parent = popTop })
+    s.PopBtn = popBtn
+    local popHot = false
+    local function paintPop(t)
+        local c = popHot and Mid() or P().Sub
+        local tr = popHot and 0.1 or 0.55
+        if t then
+            Tween(popBoxSt, t, { Color = c, Transparency = tr })
+            Tween(popBarH, t, { BackgroundColor3 = c, BackgroundTransparency = tr })
+            Tween(popBarV, t, { BackgroundColor3 = c, BackgroundTransparency = tr })
+        else
+            popBoxSt.Color, popBoxSt.Transparency = c, tr
+            popBarH.BackgroundColor3, popBarH.BackgroundTransparency = c, tr
+            popBarV.BackgroundColor3, popBarV.BackgroundTransparency = c, tr
+        end
+    end
+    popBtn.MouseEnter:Connect(function() popHot = true; paintPop(0.15) end)
+    popBtn.MouseLeave:Connect(function() popHot = false; paintPop(0.2) end)
+    popBtn.MouseButton1Click:Connect(function()
+        local ap, as = s.Frame.AbsolutePosition, s.Frame.AbsoluteSize
+        s:Detach(Vector2.new(ap.X + as.X / 2 + 24, ap.Y + 24))
+    end)
+
+    s:_SetupHeaderDrag()
+    s:_SetupResizeGrip()
+
     OnTheme(function(i)
         local p = P()
         Set(f, i, 0.3, { BackgroundColor3 = p.Section, BackgroundTransparency = p.SectionT })
         Set(st, i, 0.3, { Color = p.Edge, Transparency = p.SectionEdgeT })
         s.TitleLabel.TextColor3 = p.Text
+        paintPop()
     end, f)
     table.insert(self.Sections, s)
     self:_Stack()
     return s
+end
+
+function Section:SetSize(w, h)
+    local usableW = self.Tab and self.Tab:_UsableW() or 500
+    if w ~= nil then self.CustomW = math.clamp(math.floor(tonumber(w) + 0.5), 140, usableW) end
+    if h ~= nil then self.CustomH = math.max(self.Top + 26, math.floor(tonumber(h) + 0.5)) end
+    self:_Fit()
+    self:_LayoutTabs()
+end
+
+function Section:ResetSize()
+    self.CustomW = nil
+    self.CustomH = nil
+    self:_Fit()
+    self:_LayoutTabs()
+end
+
+function Section:_SetupHeaderDrag()
+    local s = self
+    local w = s.Window
+    local handle = Btn(s.Frame, { Name = "SecDrag", Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, -22, 0, 19), ZIndex = 6 })
+    s.HeadDrag = handle
+    local down, start, dragging, pill, candSide, candIdx, wantDetach = false
+    handle.InputBegan:Connect(function(i)
+        if IsClick(i) and not s.Detached then
+            down, start, dragging = true, RawV2(i), false
+        end
+    end)
+    table.insert(s.Conns, UserInputService.InputChanged:Connect(function(i)
+        if not down or not IsMove(i) then return end
+        local pos = RawV2(i)
+        if not dragging then
+            if (pos - start).Magnitude < 7 then return end
+            dragging = true
+            w:ClosePopups()
+            local sc = math.max(0.01, w.Scale.Scale)
+            local ts = math.floor(8 * sc + 0.5)
+            pill = New("Frame", { BackgroundColor3 = P().Popup, BackgroundTransparency = 0.08, BorderSizePixel = 0, ZIndex = 60, Parent = w.Overlay })
+            Corner(pill, 4)
+            Stroke(pill, 0.3, 1, Mid())
+            local pt = Text(pill, s.Title, ts, FW.SemiBold, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = P().Text, ZIndex = 61 })
+            pill.Size = UDim2.fromOffset(Measure(s.Title, ts, FW.SemiBold).X + 16 * sc, 18 * sc)
+            pill._txt = pt
+            pill._ts = ts
+            pill._sc = sc
+        end
+        local ovPos = w.Overlay.AbsolutePosition
+        pill.Position = UDim2.fromOffset(pos.X - ovPos.X + 10, pos.Y - ovPos.Y + 8)
+        local wp, ws = w.Win.AbsolutePosition, w.Win.AbsoluteSize
+        local out = pos.X < wp.X - 18 or pos.X > wp.X + ws.X + 18 or pos.Y < wp.Y - 18 or pos.Y > wp.Y + ws.Y + 18
+        wantDetach = out
+        if out then
+            w.Ghost.Visible = false
+            candSide, candIdx = nil, nil
+            local txt = "Detach " .. s.Title
+            pill._txt.Text = txt
+            pill.Size = UDim2.fromOffset(Measure(txt, pill._ts, FW.SemiBold).X + 16 * pill._sc, 18 * pill._sc)
+        else
+            pill._txt.Text = s.Title
+            pill.Size = UDim2.fromOffset(Measure(s.Title, pill._ts, FW.SemiBold).X + 16 * pill._sc, 18 * pill._sc)
+            local tab = s.Tab
+            local sc = math.max(0.01, w.Scale.Scale)
+            local usableW = tab:_UsableW()
+            local halfW = math.floor((usableW - L.ColGap) / 2)
+            local relX = (pos.X - w.Scroll.AbsolutePosition.X) / sc
+            candSide = relX < usableW / 2 and "Left" or "Right"
+            local colList = {}
+            for _, sec in ipairs(tab.Sections) do
+                if sec ~= s and not sec.Detached and sec.Side == candSide then
+                    table.insert(colList, sec)
+                end
+            end
+            local slot = #colList + 1
+            for k, sec in ipairs(colList) do
+                local cy = sec.Frame.AbsolutePosition.Y + sec.Frame.AbsoluteSize.Y / 2
+                if pos.Y < cy then slot = k break end
+            end
+            candIdx = slot
+            local gy = 0
+            for k = 1, slot - 1 do
+                gy = gy + colList[k].H + L.SecGap
+            end
+            local gx = candSide == "Left" and 4 or (4 + halfW + L.ColGap)
+            local gw = s.CustomW and math.clamp(s.CustomW, 140, usableW) or halfW
+            local sp = (tab.Root.AbsolutePosition - w.Root.AbsolutePosition) / sc
+            w.Ghost.Visible = true
+            w.Ghost.ZIndex = 20
+            w.Ghost.Position = UDim2.fromOffset(sp.X + gx, sp.Y + gy)
+            w.Ghost.Size = UDim2.fromOffset(gw, math.min(s.H, 160))
+        end
+    end))
+    table.insert(s.Conns, UserInputService.InputEnded:Connect(function(i)
+        if not down or not IsClick(i) then return end
+        down = false
+        if not dragging then return end
+        dragging = false
+        w.Ghost.Visible = false
+        if pill then pill:Destroy(); pill = nil end
+        if wantDetach then
+            wantDetach = false
+            s:Detach(RawV2(i))
+            return
+        end
+        if candSide and candIdx then
+            local tab = s.Tab
+            local cur = table.find(tab.Sections, s)
+            if cur then table.remove(tab.Sections, cur) end
+            s.Side = candSide
+            local seen, insertAt = 0, #tab.Sections + 1
+            for k, sec in ipairs(tab.Sections) do
+                if not sec.Detached and sec.Side == candSide then
+                    seen = seen + 1
+                    if seen == candIdx then insertAt = k break end
+                end
+            end
+            table.insert(tab.Sections, insertAt, s)
+            tab:_Stack()
+        end
+    end))
+end
+
+function Section:_SetupResizeGrip()
+    local s = self
+    local w = s.Window
+    local g = Btn(s.Frame, { Name = "SecGrip", AnchorPoint = Vector2.new(1, 1), Position = UDim2.fromScale(1, 1), Size = UDim2.fromOffset(18, 18), ZIndex = 12 })
+    local dots = {}
+    for row = 0, 1 do
+        for col = 0, 1 - row do
+            local d = New("Frame", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -4 - col * 4, 1, -4 - row * 4), Size = UDim2.fromOffset(2, 2),
+                BorderSizePixel = 0, BackgroundColor3 = rgb(255, 255, 255), BackgroundTransparency = 0.72, ZIndex = 13, Parent = g })
+            Corner(d)
+            table.insert(dots, d)
+        end
+    end
+    local hot = false
+    local function paint(t)
+        for _, d in ipairs(dots) do
+            local c = hot and Mid() or (Dark() and rgb(255, 255, 255) or rgb(0, 0, 0))
+            if t then Tween(d, t, { BackgroundColor3 = c, BackgroundTransparency = hot and 0 or 0.72 })
+            else d.BackgroundColor3, d.BackgroundTransparency = c, hot and 0 or 0.72 end
+        end
+    end
+    OnTheme(function() paint() end, g)
+    g.MouseEnter:Connect(function() hot = true; paint(0.15) end)
+    g.MouseLeave:Connect(function() hot = false; paint(0.2) end)
+    g.MouseButton2Click:Connect(function() s:ResetSize() end)
+
+    local down, start, w0, h0, movedW, movedH, lastClick = false, nil, 0, 0, false, false, 0
+    g.InputBegan:Connect(function(i)
+        if not IsClick(i) then return end
+        local now = os.clock()
+        if now - lastClick < 0.32 then
+            lastClick = 0
+            s:ResetSize()
+            return
+        end
+        lastClick = now
+        down = true
+        start = RawV2(i)
+        local sc = math.max(0.01, (w.Scale and w.Scale.Scale) or 1)
+        w0 = s.Frame.AbsoluteSize.X / sc
+        h0 = s.Frame.AbsoluteSize.Y / sc
+        movedW = s.CustomW ~= nil
+        movedH = s.CustomH ~= nil
+        w:ClosePopups()
+    end)
+    table.insert(s.Conns, UserInputService.InputChanged:Connect(function(i)
+        if not down or not IsMove(i) then return end
+        local sc = math.max(0.01, (w.Scale and w.Scale.Scale) or 1)
+        local d = (RawV2(i) - start) / sc
+        local usableW = s.Tab and s.Tab:_UsableW() or 500
+        if not movedW and math.abs(d.X) >= 4 then movedW = true end
+        if not movedH and math.abs(d.Y) >= 4 then movedH = true end
+        if movedW then
+            local maxW = usableW
+            if s.Side == "Right" and (s._X or 0) > 12 then
+                maxW = math.max(140, usableW - (s._X - 4))
+            end
+            s.CustomW = math.clamp(math.floor(w0 + d.X + 0.5), 140, maxW)
+        end
+        if movedH then s.CustomH = math.max(s.Top + 26, math.floor(h0 + d.Y + 0.5)) end
+        if movedW or movedH then
+            s:_Fit()
+            s:_LayoutTabs()
+        end
+    end))
+    table.insert(s.Conns, UserInputService.InputEnded:Connect(function(i)
+        if down and IsClick(i) then down = false end
+    end))
+    s.Grip = g
 end
 
 local RowH = { Toggle = 27, Slider = 36, Dropdown = 44, Button = 30, Label = 20, Color = 27 }
@@ -2087,7 +2420,7 @@ function Section:_EnsureView()
     if self.View then return self.View end
     local v = New("ScrollingFrame", { Name = "Body", BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(0, self.Top),
         Size = UDim2.new(1, 0, 0, 0), CanvasSize = UDim2.fromOffset(0, 0), ScrollBarThickness = 2, ScrollBarImageColor3 = rgb(255, 255, 255),
-        ScrollBarImageTransparency = 1, ScrollingDirection = Enum.ScrollingDirection.Y, ClipsDescendants = true, ZIndex = 3, Parent = self.Frame })
+        ScrollBarImageTransparency = 1, TopImage = "", MidImage = "", BottomImage = "", ScrollingDirection = Enum.ScrollingDirection.Y, ClipsDescendants = true, ZIndex = 3, Parent = self.Frame })
     self.View = v
     self.Y = 0
     return v
@@ -2095,15 +2428,35 @@ end
 
 function Section:_Fit()
     local v = self.View
+    if self.Detached then
+        if v then
+            local total = self.Y or 0
+            local sc = math.max(0.01, (self.Window and self.Window.ViewScale) or 1)
+            local visH = self.DetachedBody and (self.DetachedBody.AbsoluteSize.Y / sc) or 9999
+            if visH < 10 then visH = total end
+            v.Position = UDim2.fromOffset(0, 0)
+            v.Size = UDim2.fromScale(1, 1)
+            v.CanvasSize = UDim2.fromOffset(0, total)
+            v.ScrollBarImageTransparency = total > visH + 1 and 0.6 or 1
+            v.ScrollingEnabled = total > visH + 1
+        end
+        return
+    end
     if not v then
-        self.H = self.Top + self.Bottom
+        self.H = self.CustomH and math.max(self.Top + 26, self.CustomH) or (self.Top + self.Bottom)
         if self.Tab then self.Tab:_Stack() end
         return
     end
-    local total, cap = self.Y, 0
-    for i = 1, math.min(self.MaxRows or 3, #self.Rows) do cap = cap + self.Rows[i].H end
+    local total = self.Y
     local h = total
-    if self.Scroll ~= false and total > cap then h = cap end
+    if self.CustomH then
+        h = math.max(24, self.CustomH - self.Top - self.Bottom)
+    elseif self.Scroll then
+        local cap = 0
+        for i = 1, math.min(self.MaxRows or 3, #self.Rows) do cap = cap + self.Rows[i].H end
+        if total > cap then h = cap end
+    end
+    v.Position = UDim2.fromOffset(0, self.Top)
     v.Size = UDim2.new(1, 0, 0, h)
     v.CanvasSize = UDim2.fromOffset(0, total)
     v.ScrollBarImageTransparency = total > h + 1 and 0.6 or 1
@@ -2117,18 +2470,18 @@ function Section:Tabs(list)
     if s.PaneList then return s.PaneList end
     if type(list) ~= "table" or #list == 0 then return {} end
 
-    local wrap = New("Frame", { Name = "SectionTabs", BackgroundTransparency = 1, Position = UDim2.fromOffset(5, 17), Size = UDim2.new(1, -10, 0, 15), ZIndex = 6, Parent = s.Frame })
+    local wrap = New("Frame", { Name = "SectionTabs", BackgroundTransparency = 1, Position = UDim2.fromOffset(5, 20), Size = UDim2.new(1, -10, 0, 18), ZIndex = 6, Parent = s.Frame })
     local strip = New("ScrollingFrame", { Name = "Strip", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0),
-        CanvasSize = UDim2.fromOffset(0, 0), ScrollBarThickness = 0, ScrollingDirection = Enum.ScrollingDirection.X, ClipsDescendants = true, ZIndex = 7, Parent = wrap })
-    s.Top = 37
-    s.PaneList, s.PaneTabs, s.TabStrip = {}, {}, strip
+        CanvasSize = UDim2.fromOffset(0, 0), ScrollBarThickness = 0, TopImage = "", MidImage = "", BottomImage = "", ScrollingDirection = Enum.ScrollingDirection.X, ClipsDescendants = true, ZIndex = 7, Parent = wrap })
+    s.Top = 41
+    s.PaneList, s.PaneTabs, s.TabWrap, s.TabStrip = {}, {}, wrap, strip
 
     for i, item in ipairs(list) do
         local title = type(item) == "table" and (item.Title or item.Name) or tostring(item)
-        local b = Btn(strip, { Size = UDim2.fromOffset(60, 15), ZIndex = 7 })
-        local lbl = Text(b, title, 7, FW.Medium, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 8 })
+        local b = Btn(strip, { Size = UDim2.fromOffset(60, 18), ZIndex = 7 })
+        local lbl = Text(b, title, 8, FW.Medium, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 8 })
         local under = New("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 0), Size = UDim2.new(1, -6, 0, 1),
-            BackgroundColor3 = Mid(), BackgroundTransparency = 1, ZIndex = 8, Parent = b })
+            BorderSizePixel = 0, BackgroundColor3 = Mid(), BackgroundTransparency = 1, ZIndex = 8, Parent = b })
         local view
         if i == 1 and s.View then
             view = s.View
@@ -2137,9 +2490,10 @@ function Section:Tabs(list)
         else
             view = New("ScrollingFrame", { Name = "Pane_" .. title, BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(0, s.Top),
                 Size = UDim2.new(1, 0, 0, 0), CanvasSize = UDim2.fromOffset(0, 0), ScrollBarThickness = 2, ScrollBarImageColor3 = rgb(255, 255, 255),
-                ScrollBarImageTransparency = 1, ScrollingDirection = Enum.ScrollingDirection.Y, ClipsDescendants = true, Visible = false, ZIndex = 3, Parent = s.Frame })
+                ScrollBarImageTransparency = 1, TopImage = "", MidImage = "", BottomImage = "", ScrollingDirection = Enum.ScrollingDirection.Y, ClipsDescendants = true, Visible = false, ZIndex = 3, Parent = s.Frame })
         end
-        s.PaneList[i] = { Title = title, View = view, Rows = i == 1 and (s.Rows or {}) or {}, Y = i == 1 and (s.Y or 0) or 0 }
+        local pane = { Title = title, View = view, Rows = i == 1 and (s.Rows or {}) or {}, Y = i == 1 and (s.Y or 0) or 0 }
+        s.PaneList[i] = pane
         s.PaneTabs[i] = { Button = b, Label = lbl, Under = under }
         local function here()
             for k, t in ipairs(s.PaneTabs) do if t.Button == b then return k end end
@@ -2147,7 +2501,11 @@ function Section:Tabs(list)
         end
         OnTheme(function()
             local k = here()
-            lbl.TextColor3 = s.Current == k and P().Text or P().Sub
+            local p = s.PaneList[k]
+            local det = p and p.Detached
+            local on = s.Current == k and not det
+            lbl.TextColor3 = on and P().Text or (det and Mid() or P().Sub)
+            lbl.TextTransparency = det and 0.35 or 0
             under.BackgroundColor3 = Mid()
         end, b)
         b.MouseButton1Click:Connect(function()
@@ -2155,37 +2513,74 @@ function Section:Tabs(list)
             s:SelectPane(here())
         end)
         b.MouseEnter:Connect(function() if s.Current ~= here() then Tween(lbl, 0.15, { TextColor3 = P().Text }) end end)
-        b.MouseLeave:Connect(function() if s.Current ~= here() then Tween(lbl, 0.15, { TextColor3 = P().Sub }) end end)
+        b.MouseLeave:Connect(function()
+            local k = here()
+            if s.Current ~= k then
+                local p = s.PaneList[k]
+                Tween(lbl, 0.15, { TextColor3 = (p and p.Detached) and Mid() or P().Sub })
+            end
+        end)
         b.InputBegan:Connect(function(input)
             if not IsClick(input) then return end
-            local sp = Vector2.new(input.Position.X, input.Position.Y)
-            local moving, c1, c2 = false
+            local w = s.Window
+            local sp = RawV2(input)
+            local moving, pill, c1, c2 = false, nil
             c1 = UserInputService.InputChanged:Connect(function(mv)
                 if not IsMove(mv) then return end
-                if not moving and (math.abs(mv.Position.X - sp.X) > 6 or math.abs(mv.Position.Y - sp.Y) > 6) then
+                local pos = RawV2(mv)
+                if not moving and (pos - sp).Magnitude > 6 then
                     moving, s.DragMoved = true, true
+                    local ov = (s.Detached and w.FloatOverlay) or w.Overlay
+                    local sc = math.max(0.01, (s.Detached and w.ViewScale) or w.Scale.Scale)
+                    local ts = math.floor(8 * sc + 0.5)
+                    pill = New("Frame", { BackgroundColor3 = P().Popup, BackgroundTransparency = 0.08, BorderSizePixel = 0, ZIndex = 60, Parent = ov })
+                    Corner(pill, 4)
+                    Stroke(pill, 0.3, 1, Mid())
+                    local pt = Text(pill, pane.Title, ts, FW.SemiBold, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = P().Text, ZIndex = 61 })
+                    pill.Size = UDim2.fromOffset(Measure(pane.Title, ts, FW.SemiBold).X + 14 * sc, 16 * sc)
+                    pill._ov, pill._sc, pill._ts, pill._txt = ov, sc, ts, pt
+                end
+                if not moving then return end
+                local op = pill._ov.AbsolutePosition
+                pill.Position = UDim2.fromOffset(pos.X - op.X + 8, pos.Y - op.Y + 6)
+                local sc = pill._sc
+                local wy = wrap.AbsolutePosition.Y + wrap.AbsoluteSize.Y / 2
+                local wx1, wx2 = wrap.AbsolutePosition.X, wrap.AbsolutePosition.X + wrap.AbsoluteSize.X
+                local wantOut = math.abs(pos.Y - wy) > 22 * sc or pos.X < wx1 - 12 * sc or pos.X > wx2 + 12 * sc
+                if wantOut then
+                    local txt = "Detach " .. pane.Title
+                    pill._txt.Text = txt
+                    pill.Size = UDim2.fromOffset(Measure(txt, pill._ts, FW.SemiBold).X + 14 * sc, 16 * sc)
+                else
+                    pill._txt.Text = pane.Title
+                    pill.Size = UDim2.fromOffset(Measure(pane.Title, pill._ts, FW.SemiBold).X + 14 * sc, 16 * sc)
+                    local tw = (s.TabW or 60) * sc
+                    local relX = pos.X - strip.AbsolutePosition.X + strip.CanvasPosition.X
+                    local target = math.clamp(math.floor(relX / math.max(1, tw)) + 1, 1, #s.PaneList)
+                    local curIdx = here()
+                    if target ~= curIdx then s:MovePane(curIdx, target) end
                 end
             end)
             c2 = UserInputService.InputEnded:Connect(function(up)
                 if not IsClick(up) then return end
                 c1:Disconnect(); c2:Disconnect()
+                if pill then pill:Destroy(); pill = nil end
                 if not moving then return end
-                local dx, dy = up.Position.X - sp.X, up.Position.Y - sp.Y
+                local pos = RawV2(up)
+                local sc = math.max(0.01, (s.Detached and w.ViewScale) or w.Scale.Scale)
+                local wy = wrap.AbsolutePosition.Y + wrap.AbsoluteSize.Y / 2
+                local wx1, wx2 = wrap.AbsolutePosition.X, wrap.AbsolutePosition.X + wrap.AbsoluteSize.X
+                local wantOut = math.abs(pos.Y - wy) > 22 * sc or pos.X < wx1 - 12 * sc or pos.X > wx2 + 12 * sc
                 task.delay(0.06, function() s.DragMoved = false end)
-                local k = here()
-                if math.abs(dy) > 26 then
-                    s:DetachPane(k, Vector2.new(up.Position.X, up.Position.Y))
-                else
-                    local tw = s.TabW or 60
-                    local shift = math.floor((dx + tw / 2) / tw)
-                    if shift ~= 0 then s:MovePane(k, math.clamp(k + shift, 1, #s.PaneList)) end
+                if wantOut then
+                    s:DetachPane(here(), pos)
                 end
             end)
         end)
     end
 
     local function arrow(dir)
-        local b = Btn(wrap, { Size = UDim2.fromOffset(14, 15), ZIndex = 9, Visible = false })
+        local b = Btn(wrap, { Size = UDim2.fromOffset(14, 18), ZIndex = 9, Visible = false })
         local lbl = Text(b, dir < 0 and "<" or ">", 8, FW.SemiBold, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 10 })
         OnTheme(function() lbl.TextColor3 = P().Sub end, b)
         b.MouseEnter:Connect(function() Tween(lbl, 0.15, { TextColor3 = P().Text }) end)
@@ -2197,18 +2592,30 @@ function Section:Tabs(list)
     s.ArrowR.Position = UDim2.new(1, -14, 0, 0)
 
     function s:_LayoutTabs()
-        local w = wrap.AbsoluteSize.X
-        if w <= 0 then return end
+        if not s.TabWrap then return end
+        local w
+        if s.Detached and s.FloatCard then
+            w = s.FloatCard.Holder.Size.X.Offset - 12
+        elseif s.Frame.Size.X.Offset > 20 then
+            w = s.Frame.Size.X.Offset - 10
+        else
+            local sc = math.max(0.01, (s.Detached and s.Window.ViewScale) or (s.Window.Scale and s.Window.Scale.Scale) or 1)
+            w = s.TabWrap.AbsoluteSize.X / sc
+        end
+        if w <= 10 then return end
         local n = #s.PaneList
-        local over = n > 3
-        local stripW = w - (over and 32 or 0)
-        local tw = math.floor(stripW / math.min(3, n))
+        if n == 0 then return end
+        local minW = 44
+        local over = (n * minW) > w
+        local stripW = over and math.max(40, w - 32) or w
+        local vis = over and math.max(1, math.floor(stripW / minW)) or n
+        local tw = math.floor(stripW / vis)
         strip.Position = UDim2.fromOffset(over and 16 or 0, 0)
         strip.Size = UDim2.new(1, over and -32 or 0, 1, 0)
-        strip.CanvasSize = UDim2.fromOffset(tw * n, 15)
+        strip.CanvasSize = UDim2.fromOffset(tw * n, 18)
         for i, t in ipairs(s.PaneTabs) do
             t.Button.Position = UDim2.fromOffset((i - 1) * tw, 0)
-            t.Button.Size = UDim2.fromOffset(tw - 2, 15)
+            t.Button.Size = UDim2.fromOffset(math.max(20, tw - 2), 18)
         end
         s.TabW = tw
         s.ArrowL.Visible, s.ArrowR.Visible = over, over
@@ -2268,8 +2675,10 @@ function Section:SelectPane(which)
     p.View.CanvasPosition = Vector2.new(0, 0)
     p.View.Visible = true
     for idx, t in ipairs(s.PaneTabs) do
-        local on = idx == i
-        Tween(t.Label, 0.18, { TextColor3 = on and P().Text or P().Sub })
+        local pn = s.PaneList[idx]
+        local det = pn and pn.Detached
+        local on = idx == i and not det
+        Tween(t.Label, 0.18, { TextColor3 = on and P().Text or (det and Mid() or P().Sub), TextTransparency = det and 0.35 or 0 })
         t.Under.BackgroundTransparency = on and 0 or 1
     end
     s:_ScrollToPane(i)
@@ -2285,8 +2694,10 @@ function Section:_TintTabs()
     local s = self
     for idx, t in ipairs(s.PaneTabs or {}) do
         local p = s.PaneList and s.PaneList[idx]
-        local on = idx == s.Current and not (p and p.Detached)
-        t.Label.TextColor3 = on and P().Text or P().Sub
+        local det = p and p.Detached
+        local on = idx == s.Current and not det
+        t.Label.TextColor3 = on and P().Text or (det and Mid() or P().Sub)
+        t.Label.TextTransparency = det and 0.35 or 0
         t.Under.BackgroundTransparency = on and 0 or 1
     end
 end
@@ -2303,15 +2714,311 @@ function Section:MovePane(i, j)
     s:_TintTabs()
 end
 
+function Window:_CreateFloatCard(o)
+    local w = self
+    local sc = w.ViewScale or 1
+    local cam = workspace.CurrentCamera
+    local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+    local cw = math.clamp(math.floor(o.Width or 260), 170, math.max(220, math.floor((vp.X - 24) / sc)))
+    local ch = math.clamp(math.floor(o.Height or 200), 84, math.max(120, math.floor((vp.Y - 24) / sc)))
+    local at = o.SpawnAt or Vector2.new(vp.X / 2, vp.Y / 2)
+
+    w.FloatTopOrder = (w.FloatTopOrder or 9996) + 1
+    local g = New("ScreenGui", { Name = "ExoraFloat_" .. string.sub(HttpService:GenerateGUID(false), 1, 6), ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = w.FloatTopOrder })
+    GuiParent(g)
+
+    local x = math.clamp(math.floor(at.X - cw * sc / 2), 8, math.max(8, math.floor(vp.X - cw * sc - 8)))
+    local y = math.clamp(math.floor(at.Y - 14 * sc), 8, math.max(8, math.floor(vp.Y - ch * sc - 8)))
+    local holder = New("Frame", { Name = "Holder", BackgroundTransparency = 1, Size = UDim2.fromOffset(cw, ch), Position = UDim2.fromOffset(x, y), Parent = g })
+    local us = New("UIScale", { Parent = holder, Scale = sc })
+    New("ImageLabel", { Name = "Shadow", BackgroundTransparency = 1, Position = UDim2.fromOffset(-22, -16), Size = UDim2.new(1, 44, 1, 44), Image = Asset("shadow.png"),
+        ImageColor3 = rgb(0, 0, 0), ImageTransparency = 0.45, ScaleType = Enum.ScaleType.Slice, SliceCenter = Rect.new(48, 48, 80, 80), ZIndex = 1, Parent = holder })
+
+    local card = New("Frame", { Name = "Card", BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ClipsDescendants = true, Active = true, ZIndex = 2, Parent = holder })
+    Corner(card, 7)
+    local st = Stroke(card, 0.93, 1)
+    local glow = New("ImageLabel", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(22, 0), Size = UDim2.fromOffset(170, 80),
+        Image = Asset("glow.png"), ZIndex = 2, Parent = card })
+    local topLine = New("Frame", { BorderSizePixel = 0, BackgroundColor3 = rgb(255, 255, 255), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0),
+        Size = UDim2.new(1, -12, 0, 1), ZIndex = 5, Parent = card })
+    AGrad(topLine).Transparency = NumberSequence.new({ KP(0, 1), KP(0.2, 0.1), KP(0.8, 0.1), KP(1, 1) })
+
+    local head = New("Frame", { Name = "Head", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 26), ZIndex = 5, Parent = card })
+    local bar = New("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0), Size = UDim2.fromOffset(2, 11), BorderSizePixel = 0, BackgroundColor3 = rgb(255, 255, 255), ZIndex = 6, Parent = head })
+    Corner(bar)
+    AGrad(bar, 90)
+    local title = Text(head, o.Title or "Tab", 8, FW.SemiBold, { Position = UDim2.fromOffset(15, 0), Size = UDim2.new(1, -74, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 6 })
+    local div = New("Frame", { BorderSizePixel = 0, Position = UDim2.fromOffset(8, 25), Size = UDim2.new(1, -16, 0, 1), ZIndex = 5, Parent = card })
+
+    local pinBtn = Btn(head, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -40, 0.5, 0), Size = UDim2.fromOffset(14, 14), ZIndex = 7 })
+    local pinIc = Icon(pinBtn, "pinned", 9, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 8 })
+    local foldBtn = Btn(head, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -23, 0.5, 0), Size = UDim2.fromOffset(14, 14), ZIndex = 7 })
+    local foldTxt = Text(foldBtn, "-", 10, FW.SemiBold, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 8 })
+    local shut = Btn(head, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.fromOffset(14, 14), ZIndex = 7 })
+    local xl = Icon(shut, "x", 8, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 8 })
+
+    local body = New("Frame", { Name = "Body", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 27), Size = UDim2.new(1, 0, 1, -29), ClipsDescendants = true, ZIndex = 4, Parent = card })
+
+    local grip = Btn(card, { Name = "FloatGrip", AnchorPoint = Vector2.new(1, 1), Position = UDim2.fromScale(1, 1), Size = UDim2.fromOffset(18, 18), ZIndex = 12 })
+    local dots = {}
+    for row = 0, 1 do
+        for col = 0, 1 - row do
+            local d = New("Frame", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -4 - col * 4, 1, -4 - row * 4), Size = UDim2.fromOffset(2, 2),
+                BorderSizePixel = 0, BackgroundColor3 = rgb(255, 255, 255), BackgroundTransparency = 0.68, ZIndex = 13, Parent = grip })
+            Corner(d)
+            table.insert(dots, d)
+        end
+    end
+
+    local fc = {
+        Gui = g, Holder = holder, Card = card, Scale = us, Body = body, Head = head,
+        KeepVisible = true, Collapsed = false, FullH = ch, Conns = {},
+    }
+
+    local gripHot = false
+    local function paintDots(t)
+        for _, d in ipairs(dots) do
+            local c = gripHot and Mid() or (Dark() and rgb(255, 255, 255) or rgb(0, 0, 0))
+            if t then Tween(d, t, { BackgroundColor3 = c, BackgroundTransparency = gripHot and 0 or 0.68 })
+            else d.BackgroundColor3, d.BackgroundTransparency = c, gripHot and 0 or 0.68 end
+        end
+    end
+    local function paintPin()
+        SetIcon(pinIc, fc.KeepVisible and "pinned" or "pin")
+        pinIc.ImageColor3 = fc.KeepVisible and Mid() or P().Sub
+    end
+
+    OnTheme(function(i)
+        local th = P()
+        Set(card, i, 0.25, { BackgroundColor3 = th.Win, BackgroundTransparency = 1 - (1 - th.WinT) * Theme.Opacity })
+        st.Color, st.Transparency = th.Edge, th.EdgeT
+        glow.ImageColor3 = Theme.A1
+        glow.ImageTransparency = 1 - (1 - th.GlowT) * Theme.Glow * 0.9
+        div.BackgroundColor3, div.BackgroundTransparency = th.Edge, Dark() and 0.92 or 0.55
+        title.TextColor3 = th.Text
+        foldTxt.TextColor3 = th.Sub
+        xl.ImageColor3 = th.Sub
+        paintPin()
+        paintDots()
+    end, card)
+
+    function fc:Raise()
+        w.FloatTopOrder = (w.FloatTopOrder or 9996) + 1
+        g.DisplayOrder = w.FloatTopOrder
+        st.Color = Mid()
+        st.Transparency = 0.2
+        task.delay(0.35, function()
+            if g.Parent then
+                st.Color = P().Edge
+                st.Transparency = P().EdgeT
+            end
+        end)
+    end
+
+    function fc:SetSize(nw, nh)
+        local curSc = math.max(0.01, us.Scale)
+        local curVp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+        local maxW = math.max(170, math.floor((curVp.X - 16) / curSc))
+        local maxH = math.max(84, math.floor((curVp.Y - 16) / curSc))
+        cw = math.clamp(math.floor(nw + 0.5), 170, maxW)
+        ch = math.clamp(math.floor(nh + 0.5), 84, maxH)
+        fc.FullH = ch
+        if not fc.Collapsed then
+            holder.Size = UDim2.fromOffset(cw, ch)
+        else
+            holder.Size = UDim2.fromOffset(cw, 26)
+        end
+        if o.OnResize then o.OnResize(cw, ch) end
+    end
+
+    function fc:Destroy()
+        for _, c in ipairs(fc.Conns) do pcall(function() c:Disconnect() end) end
+        fc.Conns = {}
+        local idx = table.find(w.FloatCards, fc)
+        if idx then table.remove(w.FloatCards, idx) end
+        pcall(function() g:Destroy() end)
+    end
+
+    table.insert(fc.Conns, card.InputBegan:Connect(function(inp)
+        if IsClick(inp) then fc:Raise() end
+    end))
+
+    pinBtn.MouseButton1Click:Connect(function()
+        fc.KeepVisible = not fc.KeepVisible
+        paintPin()
+        if not w.Visible and not fc.KeepVisible then
+            g.Enabled = false
+        end
+    end)
+    foldBtn.MouseButton1Click:Connect(function()
+        fc.Collapsed = not fc.Collapsed
+        foldTxt.Text = fc.Collapsed and "+" or "-"
+        body.Visible = not fc.Collapsed
+        grip.Visible = not fc.Collapsed
+        Tween(holder, 0.2, { Size = UDim2.fromOffset(cw, fc.Collapsed and 26 or fc.FullH) })
+    end)
+    shut.MouseEnter:Connect(function() Tween(xl, 0.15, { ImageColor3 = rgb(255, 96, 96) }) end)
+    shut.MouseLeave:Connect(function() Tween(xl, 0.15, { ImageColor3 = P().Sub }) end)
+    shut.MouseButton1Click:Connect(function() if o.OnDock then o.OnDock() end end)
+
+    local dragging, startPos, startOff
+    table.insert(fc.Conns, head.InputBegan:Connect(function(inp)
+        if not IsClick(inp) then return end
+        fc:Raise()
+        dragging, startPos, startOff = true, RawV2(inp), holder.Position
+    end))
+    table.insert(fc.Conns, UserInputService.InputChanged:Connect(function(inp)
+        if not dragging or not IsMove(inp) then return end
+        if not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) and inp.UserInputType ~= Enum.UserInputType.Touch then dragging = false return end
+        local d = RawV2(inp) - startPos
+        local curVp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+        local nx = math.clamp(math.floor(startOff.X.Offset + d.X), 0, math.max(0, curVp.X - 48))
+        local ny = math.clamp(math.floor(startOff.Y.Offset + d.Y), 0, math.max(0, curVp.Y - 26))
+        holder.Position = UDim2.fromOffset(nx, ny)
+    end))
+    table.insert(fc.Conns, UserInputService.InputEnded:Connect(function(inp)
+        if dragging and IsClick(inp) then
+            dragging = false
+            if o.OnDrop and o.OnDrop(RawV2(inp)) then return end
+        end
+    end))
+
+    grip.MouseEnter:Connect(function() gripHot = true; paintDots(0.15) end)
+    grip.MouseLeave:Connect(function() gripHot = false; paintDots(0.2) end)
+    grip.MouseButton2Click:Connect(function()
+        if o.FitHeight then fc:SetSize(cw, o.FitHeight()) end
+    end)
+    local rDown, rStart, rW0, rH0, rLast = false, nil, 0, 0, 0
+    table.insert(fc.Conns, grip.InputBegan:Connect(function(inp)
+        if not IsClick(inp) then return end
+        fc:Raise()
+        local now = os.clock()
+        if now - rLast < 0.32 then
+            rLast = 0
+            if o.FitHeight then fc:SetSize(cw, o.FitHeight()) end
+            return
+        end
+        rLast = now
+        rDown = true
+        rStart = RawV2(inp)
+        rW0, rH0 = cw, ch
+    end))
+    table.insert(fc.Conns, UserInputService.InputChanged:Connect(function(inp)
+        if not rDown or not IsMove(inp) then return end
+        local curSc = math.max(0.01, us.Scale)
+        local d = (RawV2(inp) - rStart) / curSc
+        fc:SetSize(rW0 + d.X, rH0 + d.Y)
+    end))
+    table.insert(fc.Conns, UserInputService.InputEnded:Connect(function(inp)
+        if rDown and IsClick(inp) then rDown = false end
+    end))
+
+    table.insert(w.FloatCards, fc)
+    return fc
+end
+
+function Section:Detach(spawnAt)
+    local s = self
+    if s.Detached then
+        if s.FloatCard then s.FloatCard:Raise() end
+        return
+    end
+    local w = s.Window
+    local sc = math.max(0.01, w.ViewScale or 1)
+    local srcW = (s.Frame.AbsoluteSize.X > 20) and (s.Frame.AbsoluteSize.X / sc) or (s.CustomW or 260)
+    local contentH = s.Y or 0
+    local topOff = s.PaneList and 22 or 0
+    local cam = workspace.CurrentCamera
+    local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+    local maxAutoH = math.max(160, math.floor(vp.Y * 0.72 / sc))
+    local initH = math.min(maxAutoH, 29 + topOff + contentH + 10)
+
+    s.Detached = true
+    s.Frame.Visible = false
+    if s.Tab then s.Tab:_Stack() end
+
+    local fc = w:_CreateFloatCard({
+        Title = s.Title,
+        Width = math.max(220, srcW),
+        Height = initH,
+        SpawnAt = spawnAt,
+        FitHeight = function()
+            return 29 + (s.PaneList and 22 or 0) + (s.Y or 0) + 10
+        end,
+        OnResize = function()
+            s:_Fit()
+            s:_LayoutTabs()
+        end,
+        OnDock = function()
+            s:Attach()
+        end,
+    })
+
+    s.FloatCard = fc
+    if s.TabWrap then
+        s.TabWrap.Parent = fc.Body
+        s.TabWrap.Position = UDim2.fromOffset(6, 2)
+        s.TabWrap.Size = UDim2.new(1, -12, 0, 18)
+        local subBody = New("Frame", { Name = "SubBody", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 22), Size = UDim2.new(1, 0, 1, -22), ClipsDescendants = true, ZIndex = 4, Parent = fc.Body })
+        s.DetachedBody = subBody
+        for _, p in ipairs(s.PaneList) do
+            if not p.Detached then
+                p.View.Parent = subBody
+                p.View.Position = UDim2.fromOffset(0, 0)
+                p.View.Size = UDim2.fromScale(1, 1)
+                p.View.Visible = (s.PaneList[s.Current] == p)
+            end
+        end
+        task.defer(function() s:_LayoutTabs() end)
+    elseif s.View then
+        s.DetachedBody = fc.Body
+        s.View.Parent = fc.Body
+        s.View.Position = UDim2.fromOffset(0, 0)
+        s.View.Size = UDim2.fromScale(1, 1)
+        s.View.Visible = true
+    end
+    s:_Fit()
+end
+
+function Section:Attach()
+    local s = self
+    if not s.Detached then return end
+    local fc = s.FloatCard
+    s.FloatCard = nil
+    s.Detached = false
+    s.DetachedBody = nil
+
+    if s.TabWrap then
+        s.TabWrap.Parent = s.Frame
+        s.TabWrap.Position = UDim2.fromOffset(5, 20)
+        s.TabWrap.Size = UDim2.new(1, -10, 0, 18)
+        for _, p in ipairs(s.PaneList) do
+            if not p.Detached then
+                p.View.Parent = s.Frame
+                p.View.Position = UDim2.fromOffset(0, s.Top)
+                p.View.Visible = (s.PaneList[s.Current] == p)
+            end
+        end
+        task.defer(function() s:_LayoutTabs() end)
+    elseif s.View then
+        s.View.Parent = s.Frame
+        s.View.Position = UDim2.fromOffset(0, s.Top)
+        s.View.Visible = true
+    end
+    if fc then fc:Destroy() end
+    s.Frame.Visible = true
+    s:_Fit()
+end
+
 function Section:DetachPane(i, spawnAt)
     local s = self
     local p = s.PaneList and s.PaneList[i]
     if not p or p.Detached then return end
     local w = s.Window
-    local sc = (w and w.Scale and w.Scale.Scale) or 1
+    local sc = math.max(0.01, w.ViewScale or 1)
     local cam = workspace.CurrentCamera
     local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-    local at = spawnAt or Vector2.new(vp.X / 2, vp.Y / 2)
 
     local function here()
         for k, q in ipairs(s.PaneList) do if q == p then return k end end
@@ -2319,61 +3026,47 @@ function Section:DetachPane(i, spawnAt)
 
     if s.Current == i then p.Rows, p.Y = s.Rows, s.Y end
 
-    local g = New("ScreenGui", { Name = "ExoraPane_" .. string.sub(HttpService:GenerateGUID(false), 1, 6), ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-        ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 9996 })
-    GuiParent(g)
-    local holder = New("Frame", { Name = "Holder", BackgroundTransparency = 1, Size = UDim2.fromOffset(212, 156),
-        Position = UDim2.fromOffset(math.floor(at.X - 106), math.floor(at.Y - 60)), Parent = g })
-    New("UIScale", { Parent = holder, Scale = sc })
-    local card = New("Frame", { Name = "Card", BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ClipsDescendants = false, ZIndex = 3, Parent = holder })
-    Corner(card, 6)
-    local st = Stroke(card, 0.6, 1)
-    OnTheme(function()
-        local th = P()
-        card.BackgroundColor3 = th.Section
-        card.BackgroundTransparency = th.SectionT
-        st.Color = th.Edge
-    end, card)
+    local srcW = (s.Frame.AbsoluteSize.X > 20) and (s.Frame.AbsoluteSize.X / sc) or (s.CustomW or 250)
+    local maxAutoH = math.max(160, math.floor(vp.Y * 0.72 / sc))
+    local initH = math.min(maxAutoH, 29 + (p.Y or 0) + 10)
 
-    local head = New("Frame", { Name = "Head", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 22), ZIndex = 5, Parent = card })
-    local title = Text(head, p.Title, 8, FW.SemiBold, { Position = UDim2.fromOffset(8, 4), Size = UDim2.new(1, -34, 0, 16), ZIndex = 6 })
-    OnTheme(function() title.TextColor3 = P().Text end, title)
-    local shut = Btn(head, { Position = UDim2.new(1, -22, 0, 5), Size = UDim2.fromOffset(15, 12), ZIndex = 7 })
-    local xl = Text(shut, "x", 8, FW.SemiBold, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 8 })
-    OnTheme(function() xl.TextColor3 = P().Sub end, shut)
-    shut.MouseEnter:Connect(function() Tween(xl, 0.15, { TextColor3 = rgb(255, 96, 96) }) end)
-    shut.MouseLeave:Connect(function() xl.TextColor3 = P().Sub end)
-    shut.MouseButton1Click:Connect(function() s:AttachPane(here() or i) end)
-
-    local conns = {}
-    p.Conns = conns
-    local dragging, startPos, startOff
-    table.insert(conns, head.InputBegan:Connect(function(inp)
-        if not IsClick(inp) then return end
-        dragging, startPos, startOff = true, Vector2.new(inp.Position.X, inp.Position.Y), holder.Position
-    end))
-    table.insert(conns, UserInputService.InputChanged:Connect(function(inp)
-        if not dragging or not IsMove(inp) then return end
-        if not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) and inp.UserInputType ~= Enum.UserInputType.Touch then dragging = false return end
-        local d = Vector2.new(inp.Position.X, inp.Position.Y) - startPos
-        holder.Position = UDim2.fromOffset(math.floor(startOff.X.Offset + d.X), math.floor(startOff.Y.Offset + d.Y))
-    end))
-    table.insert(conns, UserInputService.InputEnded:Connect(function(inp)
-        if IsClick(inp) then dragging = false end
-    end))
-
-    p.Detached, p.Gui = true, g
-    p.Raise = function()
-        st.Color = Mid()
-        task.delay(0.35, function() if p.Detached then st.Color = P().Edge end end)
+    local fc
+    local function syncScroll()
+        local visH = fc.Body.AbsoluteSize.Y / math.max(0.01, fc.Scale.Scale)
+        if visH < 10 then visH = initH - 29 end
+        local total = p.Y or 0
+        p.View.CanvasSize = UDim2.fromOffset(0, total)
+        p.View.ScrollBarImageTransparency = total > visH + 1 and 0.6 or 1
+        p.View.ScrollingEnabled = total > visH + 1
     end
 
+    fc = w:_CreateFloatCard({
+        Title = p.Title,
+        Width = math.max(220, srcW),
+        Height = initH,
+        SpawnAt = spawnAt,
+        FitHeight = function() return 29 + (p.Y or 0) + 10 end,
+        OnResize = syncScroll,
+        OnDock = function() s:AttachPane(here() or i) end,
+        OnDrop = function(pt)
+            if w.Visible and not s.Detached and s.TabWrap and Inside(s.TabWrap, pt) then
+                s:AttachPane(here() or i)
+                return true
+            end
+            return false
+        end,
+    })
+
+    p.Detached, p.FloatCard, p.Gui = true, fc, fc.Gui
+    p.Raise = function() fc:Raise() end
+
     local view = p.View
-    view.Parent = card
-    view.Position = UDim2.fromOffset(4, 23)
-    view.Size = UDim2.new(1, -8, 1, -27)
+    view.Parent = fc.Body
+    view.Position = UDim2.fromOffset(0, 0)
+    view.Size = UDim2.fromScale(1, 1)
     view.Visible = true
-    view.ScrollingEnabled = true
+    syncScroll()
+    table.insert(fc.Conns, fc.Body:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncScroll))
 
     if s.Current == i then
         local pick
@@ -2383,6 +3076,7 @@ function Section:DetachPane(i, spawnAt)
             s:SelectPane(pick)
         else
             s.Current, s.Rows, s.Y, s.View = nil, {}, 0, nil
+            s:_TintTabs()
             s:_Fit()
         end
     else
@@ -2394,15 +3088,14 @@ function Section:AttachPane(i)
     local s = self
     local p = s.PaneList and s.PaneList[i]
     if not p or not p.Detached then return end
-    for _, c in ipairs(p.Conns or {}) do pcall(function() c:Disconnect() end) end
-    p.Conns, p.Detached, p.Raise = nil, nil, nil
+    local fc = p.FloatCard
+    p.Detached, p.FloatCard, p.Gui, p.Raise = nil, nil, nil, nil
     local view = p.View
-    view.Parent = s.Frame
-    view.Position = UDim2.fromOffset(0, s.Top)
-    view.Size = UDim2.new(1, 0, 0, 0)
+    view.Parent = s.DetachedBody or s.Frame
+    view.Position = s.Detached and UDim2.fromOffset(0, 0) or UDim2.fromOffset(0, s.Top)
+    view.Size = s.Detached and UDim2.fromScale(1, 1) or UDim2.new(1, 0, 0, 0)
     view.Visible = false
-    if p.Gui then pcall(function() p.Gui:Destroy() end) end
-    p.Gui = nil
+    if fc then fc:Destroy() end
     if s.Current == nil or s.Current == i then
         s.Current = nil
         s:SelectPane(i)
@@ -2444,7 +3137,7 @@ RunService.RenderStepped:Connect(function()
             local ap, as = b.AbsolutePosition, b.AbsoluteSize
             inside = pos.X >= ap.X and pos.X <= ap.X + as.X and pos.Y >= ap.Y and pos.Y <= ap.Y + as.Y
             local w = Exora._Window
-            if inside and w and not w.Visible then inside = false end
+            if inside and w and not w.Visible and b:IsDescendantOf(w.Holder) then inside = false end
         end
         if not inside then Hovered[b] = nil; pcall(leave) end
     end
@@ -2722,17 +3415,34 @@ function Section:ColorPicker(o)
     return r
 end
 
-function Window:_Rel(obj) return obj.AbsolutePosition - self.Overlay.AbsolutePosition end
+function Window:_OverlayFor(obj)
+    if obj and self.FloatOverlay and not obj:IsDescendantOf(self.Holder) then
+        return self.FloatOverlay, self.ViewScale or 1, true
+    end
+    return self.Overlay, self.Scale.Scale, false
+end
+function Window:_Rel(obj, ov)
+    ov = ov or self.Overlay
+    return obj.AbsolutePosition - ov.AbsolutePosition
+end
+function Window:_SyncCatchers()
+    local mainOn, floatOn = false, false
+    for _, q in ipairs(self.Popups) do
+        if q.Float then floatOn = true else mainOn = true end
+    end
+    self.Catcher.Visible = mainOn
+    if self.FloatCatcher then self.FloatCatcher.Visible = floatOn end
+end
 function Window:_Push(p)
     table.insert(self.Popups, p)
-    self.Catcher.Visible = true
+    self:_SyncCatchers()
     p.Z = 2 + #self.Popups * 3
     return p
 end
 function Window:_Pop()
     local p = table.remove(self.Popups)
     if p and p.Close then p.Close() end
-    self.Catcher.Visible = #self.Popups > 0
+    self:_SyncCatchers()
 end
 function Window:_PopTo(owner)
     for i = #self.Popups, 1, -1 do
@@ -2743,10 +3453,11 @@ function Window:_PopTo(owner)
 end
 function Window:ClosePopups() while #self.Popups > 0 do self:_Pop() end end
 
-local function PopupFrame(self, x, y, w, h, z)
-    local s = self.Scale.Scale
+local function PopupFrame(self, x, y, w, h, z, ov, s)
+    s = s or self.Scale.Scale
+    ov = ov or self.Overlay
     local pop = New("Frame", { Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), BorderSizePixel = 0, BackgroundColor3 = P().Popup,
-        BackgroundTransparency = P().PopupT, ClipsDescendants = true, Visible = false, ZIndex = z, Parent = self.Overlay })
+        BackgroundTransparency = P().PopupT, ClipsDescendants = true, Visible = false, ZIndex = z, Parent = ov })
     local us = New("UIScale", { Scale = s * 0.96, Parent = pop })
     Corner(pop, 6)
     Stroke(pop, Dark() and 0.9 or 0.6, 1, Dark() and rgb(255, 255, 255) or rgb(0, 0, 0))
@@ -2767,12 +3478,12 @@ local function CloseFrame(pop, us, s)
 end
 
 function Window:_ListPopup(field, opts, isSel, pick, owner, onClose)
-    local s = self.Scale.Scale
-    local ap, as = self:_Rel(field), field.AbsoluteSize
+    local ov, s, isFloat = self:_OverlayFor(field)
+    local ap, as = self:_Rel(field, ov), field.AbsoluteSize
     local n = math.min(#opts, 8)
     local W, H = as.X / s, n * 17 + 6
     local pz = 2 + (#self.Popups + 1) * 3
-    local pop, us = PopupFrame(self, ap.X, ap.Y + as.Y + 3 * s, W, H, pz)
+    local pop, us = PopupFrame(self, ap.X, ap.Y + as.Y + 3 * s, W, H, pz, ov, s)
     local list = New("ScrollingFrame", { BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(0, 3), Size = UDim2.new(1, 0, 1, -6),
         CanvasSize = UDim2.fromOffset(0, #opts * 17), ScrollBarThickness = 0, ZIndex = pz + 1, Parent = pop })
     local rows = {}
@@ -2796,19 +3507,19 @@ function Window:_ListPopup(field, opts, isSel, pick, owner, onClose)
     end
     if owner then owner.Refresh = refresh end
     refresh()
-    self:_Push({ Owner = owner, Close = function() if onClose then onClose() end; CloseFrame(pop, us, s) end })
+    self:_Push({ Owner = owner, Float = isFloat, Close = function() if onClose then onClose() end; CloseFrame(pop, us, s) end })
 end
 
 function Window:_InlinePopup(row, gear, build)
     for _, p in ipairs(self.Popups) do if p.Owner == row then self:_PopTo(row) return end end
     self:ClosePopups()
-    local s = self.Scale.Scale
+    local ov, s, isFloat = self:_OverlayFor(gear)
     local W = 132
-    local ap, as = self:_Rel(gear), gear.AbsoluteSize
+    local ap, as = self:_Rel(gear, ov), gear.AbsoluteSize
     local x = ap.X + as.X - W * s + 4 * s
     local y = ap.Y + as.Y + 4 * s
     local pz = 2 + (#self.Popups + 1) * 3
-    local pop, us = PopupFrame(self, x, y, W, 60, pz)
+    local pop, us = PopupFrame(self, x, y, W, 60, pz, ov, s)
     Text(pop, "Inline settings", 8, FW.SemiBold, { Position = UDim2.fromOffset(8, 3), Size = UDim2.new(1, -16, 0, 16), TextColor3 = P().Text, ZIndex = pz + 1 })
     local body = New("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = pz + 1, Parent = pop })
     local sec = setmetatable({ Window = self, Title = "Inline", Rows = {}, Top = 20, Bottom = 6, Compact = true, Body = body, Frame = pop }, Section)
@@ -2830,7 +3541,7 @@ function Window:_InlinePopup(row, gear, build)
     end })
     build(proxy)
     for _, d in ipairs(pop:GetDescendants()) do if d:IsA("GuiObject") then d.ZIndex = math.max(d.ZIndex, pz + 1) end end
-    self:_Push({ Owner = row, Close = function() CloseFrame(pop, us, s) end })
+    self:_Push({ Owner = row, Float = isFloat, Close = function() CloseFrame(pop, us, s) end })
 end
 
 local function Hex(c, a) return string.format("%02X%02X%02X%02X", math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5), math.floor((a or 1) * 255 + 0.5)) end
@@ -2838,14 +3549,14 @@ local function Hex(c, a) return string.format("%02X%02X%02X%02X", math.floor(c.R
 function Window:_ColorPopup(anchor, color, onChange, owner)
     for _, p in ipairs(self.Popups) do if p.Owner == owner then self:_PopTo(owner) return end end
     self:ClosePopups()
-    local s = self.Scale.Scale
+    local ovF, s, isFloat = self:_OverlayFor(anchor)
     local W, H = 112, 118
-    local ap, as = self:_Rel(anchor), anchor.AbsoluteSize
-    local ov = self.Overlay.AbsoluteSize
-    local x = math.clamp(ap.X - 20 * s, 4, ov.X - W * s - 4)
+    local ap, as = self:_Rel(anchor, ovF), anchor.AbsoluteSize
+    local ov = ovF.AbsoluteSize
+    local x = math.clamp(ap.X - 20 * s, 4, math.max(4, ov.X - W * s - 4))
     local y = ap.Y + as.Y + 8 * s
     local pz = 2 + (#self.Popups + 1) * 3
-    local pop, us = PopupFrame(self, x, y, W, H, pz)
+    local pop, us = PopupFrame(self, x, y, W, H, pz, ovF, s)
     Text(pop, "Gradient color", 7, FW.Medium, { Position = UDim2.fromOffset(7, 2), Size = UDim2.new(1, -14, 0, 14), TextColor3 = P().Sub, ZIndex = pz + 1 })
     local h, sat, v = color:ToHSV()
     local alpha = owner == "A1" and Theme.Alpha or 1
@@ -2909,7 +3620,7 @@ function Window:_ColorPopup(anchor, color, onChange, owner)
     al.InputBegan:Connect(function(i) if IsClick(i) then mode = "alpha"; apply(V2(i)) end end)
     local c1 = UserInputService.InputChanged:Connect(function(i) if mode and IsMove(i) then apply(V2(i)) end end)
     local c2 = UserInputService.InputEnded:Connect(function(i) if IsClick(i) then mode = nil end end)
-    self:_Push({ Owner = owner, Close = function() c1:Disconnect(); c2:Disconnect(); CloseFrame(pop, us, s) end })
+    self:_Push({ Owner = owner, Float = isFloat, Close = function() c1:Disconnect(); c2:Disconnect(); CloseFrame(pop, us, s) end })
 end
 
 local KeyNames = { MouseButton2 = "MouseRight", MouseButton3 = "MouseMiddle", LeftAlt = "LeftAlt", RightAlt = "ModAlt" }
@@ -3184,6 +3895,9 @@ function Window:SetVisible(v)
     if self.HotkeysOpen then self:ToggleHotkeys() end
     self.Animating = true
     if v then
+        for _, fc in ipairs(self.FloatCards or {}) do
+            if fc.Gui and fc.Gui.Parent then fc.Gui.Enabled = true end
+        end
         local snap = self.FadeSnap or Snap(self.Root)
         self.FadeSnap = snap
         if self.P3 then self.P3.Gui.Enabled = true; self.P3.Part.CanQuery = true end
@@ -3198,6 +3912,9 @@ function Window:SetVisible(v)
             if self.Visible and self.FadeSnap == snap then self.FadeSnap = nil end
         end)
     else
+        for _, fc in ipairs(self.FloatCards or {}) do
+            if fc.Gui and fc.Gui.Parent and not fc.KeepVisible then fc.Gui.Enabled = false end
+        end
         local snap = self.FadeSnap or Snap(self.Root)
         self.FadeSnap = snap
         self:_Noise(0.32)
@@ -3220,9 +3937,13 @@ function Window:Destroy()
     if Space3D == self.P3 then Space3D = nil end
     if self.Hud then pcall(function() self.Hud:Destroy() end) end
     if self.HUD then pcall(function() self.HUD:Destroy() end) end
+    for i = #(self.FloatCards or {}), 1, -1 do
+        pcall(function() self.FloatCards[i]:Destroy() end)
+    end
     for _, pg in ipairs(self.Pages or {}) do
         for _, tb in ipairs(pg.Tabs or {}) do
             for _, sec in ipairs(tb.Sections or {}) do
+                for _, c in ipairs(sec.Conns or {}) do pcall(function() c:Disconnect() end) end
                 for _, p in ipairs(sec.PaneList or {}) do
                     for _, c in ipairs(p.Conns or {}) do pcall(function() c:Disconnect() end) end
                     if p.Gui then pcall(function() p.Gui:Destroy() end) end
@@ -3230,6 +3951,7 @@ function Window:Destroy()
             end
         end
     end
+    if self.FloatPopupGui then pcall(function() self.FloatPopupGui:Destroy() end) end
     self.Gui:Destroy()
 end
 
