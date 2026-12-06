@@ -5182,7 +5182,7 @@ function Window:Indicators(o)
             elseif r.Value and (r.Indicator or key) then
                 table.insert(ml, { Id = "t_" .. r.Title, Name = r.Title, Key = key, OnStop = function() r:Set(false) end })
             end
-            if r.Value and key then
+            if r.Value and key and r.HideBind ~= true then
                 table.insert(binds, { Id = "t" .. r.Title, Name = r.Title, Key = key, Value = r.Mode and string.lower(r.Mode) or "toggle", Active = r.Key == nil or r.KeyActive })
             end
         end
@@ -5190,7 +5190,7 @@ function Window:Indicators(o)
             if k.Active and k.Mode ~= "Always" and k.Indicator ~= false then
                 table.insert(ml, { Id = "k_" .. k.Title, Name = k.Title, Key = (k.Key ~= "None" and k.Key) or nil, OnStop = function() k:SetActive(false) end })
             end
-            if k.Active and k.Key ~= "None" then table.insert(binds, { Id = "k" .. k.Title, Name = k.Title, Key = k.Key, Value = string.lower(k.Mode) }) end
+            if k.Active and k.Key ~= "None" and k.HideBind ~= true then table.insert(binds, { Id = "k" .. k.Title, Name = k.Title, Key = k.Key, Value = string.lower(k.Mode) }) end
         end
         for name, key in pairs(H.ExtraBinds) do table.insert(binds, { Id = "x" .. name, Name = name, Key = key or nil }) end
         for id, m in pairs(H.Extra) do
