@@ -263,6 +263,9 @@ local function V2(i)
         local ok, m = pcall(function() return UserInputService:GetMouseLocation() end)
         if ok and m then return ToSurface(m) end
     end
+    if i.UserInputType == Enum.UserInputType.Touch then
+        return Vector2.new(i.Position.X, i.Position.Y) + Inset()
+    end
     return Vector2.new(i.Position.X, i.Position.Y)
 end
 
@@ -271,7 +274,7 @@ local function RawV2(i)
         local ok, m = pcall(function() return UserInputService:GetMouseLocation() end)
         if ok and m then return m end
     end
-    return Vector2.new(i.Position.X, i.Position.Y)
+    return Vector2.new(i.Position.X, i.Position.Y) + Inset()
 end
 local function Split(str, sep)
     local out = {}
@@ -494,15 +497,17 @@ function Exora:CreateWindow(o)
     table.insert(self.Connections, RunService.RenderStepped:Connect(function(dt) self:_Step(dt) end))
 
     local cam = workspace.CurrentCamera
-
+    self.IsMobile = (o.Mobile == true) or (o.Mobile == nil and UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled)
+    local minAuto = self.IsMobile and 0.62 or 0.85
+    local mulAuto = self.IsMobile and 0.92 or 1.0
     self.AutoScale = o.Scale or 1.5
-    if not o.Scale and cam then self.AutoScale = math.clamp(cam.ViewportSize.Y / 720 * 1.0, 0.85, 2.2) end
+    if not o.Scale and cam then self.AutoScale = math.clamp(cam.ViewportSize.Y / 720 * mulAuto, minAuto, 2.2) end
     self.UserScale = math.clamp(o.Size or 1, 0.5, 1.6)
     self.ViewScale = self.AutoScale * self.UserScale
     self:_ScaleGrip()
     if cam and not o.Scale then
         table.insert(self.Connections, cam:GetPropertyChangedSignal("ViewportSize"):Connect(function()
-            self.AutoScale = math.clamp(cam.ViewportSize.Y / 720 * 1.0, 0.85, 2.2)
+            self.AutoScale = math.clamp(cam.ViewportSize.Y / 720 * mulAuto, minAuto, 2.2)
             self:SetScale(self.UserScale, true)
         end))
     end
@@ -4041,7 +4046,8 @@ end
 local KP = NumberSequenceKeypoint.new
 local function HudScale()
     local cam = workspace.CurrentCamera
-    return cam and math.clamp(cam.ViewportSize.Y / 720, 0.85, 2.2) or 1
+    local minS = (Exora._Window and Exora._Window.IsMobile) and 0.68 or 0.85
+    return cam and math.clamp(cam.ViewportSize.Y / 720, minS, 2.2) or 1
 end
 local function HudGui(name, order)
     local g = New("ScreenGui", { Name = name .. "_" .. string.sub(HttpService:GenerateGUID(false), 1, 6), ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
@@ -4541,6 +4547,11 @@ function HUD:SetEditMode(v)
     for _, w in ipairs(self.List) do if w.EditBtn then w.EditBtn.Visible = self.EditMode end end
 end
 function HUD:_Drop(w)
+    if w.Name == "Mobile" then
+        w.Dock = nil
+        w.Target = w.Pos
+        return
+    end
     local vp = workspace.CurrentCamera.ViewportSize
     local old = w.Dock
     if old then table.remove(self.Cols[old], table.find(self.Cols[old], w)) end
@@ -4789,6 +4800,264 @@ function HUD:SetModulesEnabled(v)
         self.Flush()
     end
 end
+
+function HUD:_Mobile()
+    local w = self:_Box("Mobile", nil)
+    w.Custom = true
+    w.Bg.ClipsDescendants = true
+    local bg = w.Bg
+    local H = self
+    local win = self.Win
+    self.MobileButtons = {}
+    self.MobileOrder = {}
+    self.MobileArmed = nil
+
+    local cam = workspace.CurrentCamera
+    local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+    local S0 = HudScale() * self.Scale
+    w.Pos = Vector2.new(math.floor(vp.X * 0.5 - 80 * S0), math.floor(vp.Y - 82 * S0))
+    w.Target = w.Pos
+    w.Holder.Position = UDim2.fromOffset(w.Pos.X, w.Pos.Y)
+
+    local pad, gap, bw, bh = 7, 7, 50, 42
+    local tiles = {}
+
+    local function makeTile(id, title, onTap)
+        local f = Btn(bg, { Name = "Tile_" .. id, Size = UDim2.fromOffset(bw, bh), BackgroundTransparency = 0, ZIndex = 6 })
+        Corner(f, 5)
+        local baseSt = Stroke(f, 0.78, 1.2)
+        local sparkWrap = New("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 8, Visible = false, Parent = f })
+        Corner(sparkWrap, 5)
+        local sparkSt = New("UIStroke", { Color = rgb(255, 255, 255), Thickness = 1.8, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = sparkWrap })
+        local sparkGrad = New("UIGradient", {
+            Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, Theme.A1),
+                ColorSequenceKeypoint.new(0.5, rgb(255, 255, 255)),
+                ColorSequenceKeypoint.new(1, Theme.A2),
+            }),
+            Transparency = NumberSequence.new({ KP(0, 0.85), KP(0.25, 0.5), KP(0.5, 0), KP(0.75, 0.5), KP(1, 0.85) }),
+            Parent = sparkSt,
+        })
+        local glow = New("ImageLabel", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(bw + 24, bh + 20), Image = Asset("glow.png"), ImageTransparency = 1, ZIndex = 5, Parent = f })
+        local lbl = Text(f, title, 8, FW.SemiBold, { Position = UDim2.fromOffset(3, 4), Size = UDim2.new(1, -6, 1, -8),
+            TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true, ZIndex = 9 })
+        local sub = Text(f, "", 6, FW.Bold, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -3), Size = UDim2.new(1, -4, 0, 9),
+            TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 9 })
+
+        local t = {
+            Id = id, F = f, BaseSt = baseSt, SparkWrap = sparkWrap, SparkSt = sparkSt, SparkGrad = sparkGrad,
+            Glow = glow, Lbl = lbl, Sub = sub, Spark = false, Running = false, Rot = 0,
+        }
+
+        local function paint()
+            local p = P()
+            f.BackgroundColor3 = p.Field
+            f.BackgroundTransparency = t.Spark and 0.12 or p.FieldT
+            baseSt.Color = t.Running and Mid() or p.Edge
+            baseSt.Transparency = t.Spark and 1 or (t.Running and 0.35 or 0.78)
+            lbl.TextColor3 = (t.Spark or t.Running) and p.Text or p.Sub
+            sub.TextColor3 = Mid()
+            glow.ImageColor3 = Theme.A1
+            sparkGrad.Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, Theme.A1),
+                ColorSequenceKeypoint.new(0.5, rgb(255, 255, 255)),
+                ColorSequenceKeypoint.new(1, Theme.A2),
+            })
+        end
+        t.Paint = paint
+        OnTheme(paint, f)
+
+        local down, sp0, dragged = false, nil, false
+        f.InputBegan:Connect(function(inp)
+            if not IsClick(inp) then return end
+            down, sp0, dragged = true, RawV2(inp), false
+        end)
+        table.insert(H.Conns, UserInputService.InputChanged:Connect(function(inp)
+            if not down or not IsMove(inp) then return end
+            local cur = RawV2(inp)
+            if not dragged and (cur - sp0).Magnitude > 8 then
+                dragged = true
+                w.Dragging = true
+                w.Grab = Vector2.new(inp.Position.X, inp.Position.Y) - (w.Pos or Vector2.zero)
+            end
+        end))
+        table.insert(H.Conns, UserInputService.InputEnded:Connect(function(inp)
+            if not down or not IsClick(inp) then return end
+            down = false
+            if not dragged then
+                onTap(t)
+            end
+        end))
+
+        return t
+    end
+
+    local function syncLayout()
+        local idx = 0
+        local function place(t)
+            idx = idx + 1
+            t.F.Position = UDim2.fromOffset(pad + (idx - 1) * (bw + gap), pad)
+            t.F.Visible = true
+        end
+        place(tiles.__ui)
+        for _, id in ipairs(H.MobileOrder) do
+            local b = H.MobileButtons[id]
+            if b and b.Tile then place(b.Tile) end
+        end
+        w.TW = pad * 2 + idx * bw + math.max(0, idx - 1) * gap
+        w.TH = pad * 2 + bh
+    end
+    H._SyncMobileLayout = syncLayout
+
+    tiles.__ui = makeTile("__ui", "UI", function()
+        if win then win:Toggle() end
+    end)
+
+    function w:Step(dt)
+        if win then
+            tiles.__ui.Running = win.Visible == true
+            tiles.__ui.Sub.Text = win.Visible and "OPEN" or ""
+            tiles.__ui.Paint()
+        end
+        for _, id in ipairs(H.MobileOrder) do
+            local b = H.MobileButtons[id]
+            local t = b and b.Tile
+            if t then
+                local spk = b.Armed or (not b.Target and b.Running)
+                if t.Spark ~= spk or t.Running ~= b.Running then
+                    t.Spark = spk
+                    t.Running = b.Running
+                    t.SparkWrap.Visible = spk
+                    if not spk then t.Glow.ImageTransparency = 1 end
+                    t.Sub.Text = b.Armed and "TOUCH" or (b.Running and "ON" or "")
+                    t.Paint()
+                end
+                if spk then
+                    t.Rot = (t.Rot + dt * 260) % 360
+                    t.SparkGrad.Rotation = t.Rot
+                    local pulse = 0.5 + 0.5 * math.sin((H.Clock or 0) * 8)
+                    t.SparkSt.Thickness = 1.6 + pulse * 0.8
+                    t.Glow.ImageTransparency = 0.72 - pulse * 0.18
+                end
+            end
+        end
+    end
+
+    local function hitAnyUi(pt)
+        if win then
+            if win.Visible and win.Win and Inside(win.Win, pt) then return true end
+            if #win.Popups > 0 then return true end
+            for _, fc in ipairs(win.FloatCards or {}) do
+                if fc.Gui and fc.Gui.Enabled and fc.Card and fc.Card.Visible and Inside(fc.Card, pt) then return true end
+            end
+        end
+        for _, hw in ipairs(H.List) do
+            if hw.Visible and hw.Holder and hw.Holder.Visible and Inside(hw.Holder, pt) then return true end
+        end
+        return false
+    end
+
+    table.insert(H.Conns, UserInputService.InputBegan:Connect(function(inp, gp)
+        local armed = H.MobileArmed
+        if not armed then return end
+        if inp.UserInputType ~= Enum.UserInputType.Touch and inp.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+        local pt = RawV2(inp)
+        if hitAnyUi(pt) then return end
+        H.MobileArmed = nil
+        armed.Armed = false
+        local ok = false
+        if armed.OnTarget then
+            local s, r = pcall(armed.OnTarget, pt)
+            ok = s and r == true
+        end
+        armed.Running = ok
+        if armed.Tile then
+            armed.Tile.Spark = false
+            armed.Tile.Running = ok
+            armed.Tile.SparkWrap.Visible = false
+            armed.Tile.Glow.ImageTransparency = 1
+            armed.Tile.Sub.Text = ok and "ON" or ""
+            armed.Tile.Paint()
+        end
+    end))
+
+    function H:AddMobileButton(id, opts)
+        opts = opts or {}
+        if self.MobileButtons[id] then self:RemoveMobileButton(id) end
+        local entry = {
+            Id = id,
+            Title = opts.Title or id,
+            Target = opts.Target == true,
+            Armed = false,
+            Running = opts.Running == true,
+            OnTarget = opts.OnTarget,
+            OnToggle = opts.OnToggle,
+            OnStop = opts.OnStop,
+        }
+        entry.Tile = makeTile(id, entry.Title, function()
+            if entry.Target then
+                if entry.Running then
+                    entry.Running = false
+                    entry.Armed = false
+                    if self.MobileArmed == entry then self.MobileArmed = nil end
+                    if entry.OnStop then SafeCall(entry.OnStop) end
+                elseif entry.Armed then
+                    entry.Armed = false
+                    if self.MobileArmed == entry then self.MobileArmed = nil end
+                else
+                    if self.MobileArmed and self.MobileArmed ~= entry then
+                        self.MobileArmed.Armed = false
+                    end
+                    entry.Armed = true
+                    self.MobileArmed = entry
+                end
+            else
+                entry.Running = not entry.Running
+                if entry.Running then
+                    if entry.OnToggle then SafeCall(entry.OnToggle, true) end
+                else
+                    if entry.OnStop then SafeCall(entry.OnStop) elseif entry.OnToggle then SafeCall(entry.OnToggle, false) end
+                end
+            end
+        end)
+        self.MobileButtons[id] = entry
+        table.insert(self.MobileOrder, id)
+        syncLayout()
+        return entry
+    end
+
+    function H:RemoveMobileButton(id)
+        local b = self.MobileButtons[id]
+        if not b then return end
+        if self.MobileArmed == b then self.MobileArmed = nil end
+        if b.Tile and b.Tile.F then pcall(function() b.Tile.F:Destroy() end) end
+        self.MobileButtons[id] = nil
+        local idx = table.find(self.MobileOrder, id)
+        if idx then table.remove(self.MobileOrder, idx) end
+        syncLayout()
+    end
+
+    function H:SetMobileRunning(id, on)
+        local b = self.MobileButtons[id]
+        if not b then return end
+        b.Running = on == true
+        if not b.Running and b.Armed and self.MobileArmed == b then
+            b.Armed = false
+            self.MobileArmed = nil
+        elseif b.Running then
+            b.Armed = false
+            if self.MobileArmed == b then self.MobileArmed = nil end
+        end
+    end
+
+    function H:SetMobileEnabled(on)
+        self:Show("Mobile", on ~= false)
+    end
+
+    syncLayout()
+    return w
+end
 function HUD:AddKeybind(name, _, key) self.ExtraBinds[name] = key or false end
 function HUD:RemoveKeybind(name) self.ExtraBinds[name] = nil end
 function HUD:AddSpectator(name, since) self.Specs[name] = since or os.clock() end
@@ -4852,6 +5121,7 @@ function Window:Indicators(o)
     local kb = H:_Box("Keybinds", "Right", "Keybinds", "keyboard")
     local sp = H:_Box("Spectators", "Right", "Spectators", "players")
     local cd = H:_Box("Cooldowns", "Right", "Cooldowns", "record")
+    H:_Mobile()
 
     local acc = 0
     kb.Step = function(_, dt)
@@ -4920,7 +5190,9 @@ function Window:Indicators(o)
         end
         H:_Sync(cd, list)
     end
+    local isMob = (o.Mobile == true) or (o.Mobile == nil and ((self.IsMobile == true) or (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled)))
     local show = o.Widgets or { Watermark = true, Modules = true, Keybinds = true, Cooldowns = true }
+    if show.Mobile == nil then show.Mobile = isMob end
     local n = 0
     for _, w in ipairs(H.List) do
         if show[w.Name] then
