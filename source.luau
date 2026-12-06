@@ -366,7 +366,7 @@ RunService.Heartbeat:Connect(function(dt)
 end)
 
 local L = {
-    W = 900, H = 640, Pad = 160, Radius = 8, MinW = 400, MaxW = 2400, MinH = 300, MaxH = 1600,
+    W = 448, H = 359, Pad = 160, Radius = 8, MinW = 400, MaxW = 1400, MinH = 300, MaxH = 900,
     HeaderH = 38, HeaderOutW = 292, HeaderOutH = 27, HeaderVW = 62, HeaderVH = 250, HeaderInW = 64,
     NavW = 52, NavStep = 40.5, NavHStep = 40, NavHH = 44,
     TabsH = 46, TabsBH = 42, TabsOutH = 44, TabStep = 66, TabW = 58, TabH = 34, TabsVW = 58, TabVW = 46, TabVH = 30, TabVStep = 36,
@@ -398,16 +398,9 @@ end
 
 function Exora:CreateWindow(o)
     o = o or {}
-    local cam = workspace.CurrentCamera
-    local autoScale = o.Scale or (cam and math.clamp(cam.ViewportSize.Y / 720 * 1.0, 0.85, 2.2) or 1.5)
-    local userScale = math.clamp(o.Size or 1, 0.5, 1.6)
-    local viewScale = autoScale * userScale
-    local vp = cam and cam.ViewportSize or Vector2.new(1920, 1080)
-    local defW = math.max(L.MinW, math.min(L.MaxW, math.floor((vp.X - 160) / viewScale)))
-    local defH = math.max(L.MinH, math.min(L.MaxH, math.floor((vp.Y - 60) / viewScale)))
     local self = setmetatable({ Pages = {}, Connections = {}, Toggles = {}, Popups = {}, Bindings = {}, Held = {},
         Zones = { Header = o.Header or "Top", Nav = o.Nav or "LeftOut", Tabs = o.Tabs or "Top" }, Pinned = false,
-        W = math.clamp(o.Width or defW, L.MinW, L.MaxW), H = math.clamp(o.Height or defH, L.MinH, L.MaxH), Tilt = 0, SwayX = 0, SwayY = 0, ParX = 0, ParY = 0 }, Window)
+        W = math.clamp(o.Width or L.W, L.MinW, L.MaxW), H = math.clamp(o.Height or L.H, L.MinH, L.MaxH), Tilt = 0, SwayX = 0, SwayY = 0, ParX = 0, ParY = 0 }, Window)
     Exora._Window = self
     self.Title, self.Subtitle = o.Title or "Exora", o.Subtitle or "internal"
     self.ToggleKey = o.ToggleKey or Enum.KeyCode.RightShift
@@ -3142,6 +3135,16 @@ local function Check(parent, x, cy, size)
     return c
 end
 
+local KeyNames = { MouseButton2 = "MouseRight", MouseButton3 = "MouseMiddle", LeftAlt = "LeftAlt", RightAlt = "ModAlt" }
+local function InputName(i)
+    if i.UserInputType == Enum.UserInputType.Keyboard then
+        local n = i.KeyCode.Name
+        return KeyNames[n] or n
+    end
+    return KeyNames[i.UserInputType.Name]
+end
+local TGL_MODES = { "Toggle", "Hold", "Always" }
+
 function Section:Toggle(o)
     o = o or {}
     local r = self:_Row("Toggle")
@@ -3155,26 +3158,105 @@ function Section:Toggle(o)
         Size = UDim2.fromOffset(Measure(r.Title, 8).X + 4, 14), ZIndex = 5 })
     r.FX = { { r.Label, "text", 9, 34 }, { ck.Box, "accent", 4, 12 } }
     local hover = false
+    local styleKey
     local function style(instant)
         local p = P()
         ck.Style(r.Value, instant)
         Set(r.Label, instant, 0.2, { TextColor3 = hover and Theme.A1:Lerp(Theme.A2, 0.4) or (r.Value and p.Text or p.Dim) })
         r.FX[2][2] = r.Value and "accent" or "sub"
+        if styleKey then styleKey(instant) end
     end
     OnTheme(function(i) style(i) end, r.Frame)
-    local hit = Btn(r.Frame, { Size = UDim2.new(1, o.Inline and -22 or 0, 1, 0), ZIndex = 7 })
+    local rightPad = (o.Inline and 22 or 0) + (o.Key and 38 or 0)
+    local hit = Btn(r.Frame, { Size = UDim2.new(1, -rightPad, 1, 0), ZIndex = 7 })
     hit.MouseEnter:Connect(function() hover = true; style(false) end)
     hit.MouseLeave:Connect(function() hover = false; style(false) end)
     WatchHover(hit, function() if hover then hover = false; style(false) end end)
     function r:Set(v, silent)
         r.Value = v == true
+        if not r.Value and r.KeyActive then
+            r.KeyActive = false
+            if o.OnKey then SafeCall(o.OnKey, false) end
+        elseif r.Value and r.Mode == "Always" and r.Key and not r.KeyActive then
+            r.KeyActive = true
+            if o.OnKey then SafeCall(o.OnKey, true) end
+        end
         style(false)
         ck.Pop()
         if o.Flag then Exora.Flags[o.Flag] = r.Value end
         if not silent then SafeCall(o.Callback, r.Value) end
+        if w.KB then w.KB.Dirty = true end
     end
     function r:Get() return r.Value end
     hit.MouseButton1Click:Connect(function() r:Set(not r.Value) end)
+
+    if o.Key ~= nil then
+        local d = o.Key
+        r.Key = typeof(d) == "EnumItem" and (KeyNames[d.Name] or d.Name) or (d or "None")
+        r.Mode = o.Mode or "Toggle"
+        r.KeyActive = r.Value and r.Mode == "Always"
+        local box = Btn(r.Frame, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, o.Inline and -24 or -7, 0, cy), Size = UDim2.fromOffset(0, 15),
+            AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 0, ZIndex = 8 })
+        Corner(box, 4)
+        local bs = Stroke(box, 0.9, 1)
+        New("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), Parent = box })
+        New("UISizeConstraint", { MinSize = Vector2.new(26, 15), Parent = box })
+        local kt = Text(box, "", 7, FW.SemiBold, { AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromScale(0, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 9 })
+        local flash
+        styleKey = function(instant)
+            local p = P()
+            Set(box, instant, 0.2, { BackgroundColor3 = p.Field, BackgroundTransparency = p.FieldT })
+            Set(bs, instant, 0.2, { Color = (r.Listening or (r.Value and r.KeyActive)) and Mid() or p.Edge, Transparency = r.Listening and 0.2 or ((r.Value and r.KeyActive) and 0.45 or 0.9) })
+            kt.TextColor3 = r.Listening and p.Sub or (r.Value and p.Text or p.Dim)
+            kt.Text = flash or (r.Listening and "..." or r.Key)
+        end
+        styleKey(true)
+        function r:SetKeyActive(v, silent)
+            v = v == true
+            if r.KeyActive ~= v then
+                r.KeyActive = v
+                styleKey(false)
+                if not silent and o.OnKey then SafeCall(o.OnKey, r.KeyActive) end
+                if w.KB then w.KB.Dirty = true end
+            end
+        end
+        function r:SetKey(key, silent)
+            if typeof(key) == "EnumItem" then key = KeyNames[key.Name] or key.Name end
+            r.Key = key or "None"
+            styleKey(false)
+            if not silent and o.KeyChanged then SafeCall(o.KeyChanged, r.Key) end
+            if w.KB then w.KB.Dirty = true end
+        end
+        function r:SetMode(m)
+            r.Mode = m
+            if r.Value then
+                if m == "Always" then r:SetKeyActive(true) elseif r.KeyActive and m == "Hold" then r:SetKeyActive(false) end
+            end
+            flash = string.lower(m); styleKey(false)
+            task.delay(0.8, function() flash = nil; styleKey(false) end)
+            if w.KB then w.KB.Dirty = true end
+        end
+        box.MouseButton1Click:Connect(function() r.Listening = true; styleKey(false) end)
+        box.MouseButton2Click:Connect(function()
+            local n = table.find(TGL_MODES, r.Mode) or 1
+            r:SetMode(TGL_MODES[n % #TGL_MODES + 1])
+        end)
+        table.insert(w.Connections, UserInputService.InputBegan:Connect(function(i, gp)
+            local name = InputName(i)
+            if r.Listening then
+                if i.UserInputType == Enum.UserInputType.MouseButton1 then return end
+                if i.KeyCode == Enum.KeyCode.Escape then r.Listening = false; styleKey(false) return end
+                if i.KeyCode == Enum.KeyCode.Backspace or i.KeyCode == Enum.KeyCode.Delete then r.Listening = false; r:SetKey("None") return end
+                if name then task.defer(function() r.Listening = false; r:SetKey(name) end) end
+                return
+            end
+            if gp or not r.Value or not name or name ~= r.Key or r.Key == "None" or UserInputService:GetFocusedTextBox() then return end
+            if r.Mode == "Toggle" then r:SetKeyActive(not r.KeyActive) elseif r.Mode == "Hold" then r:SetKeyActive(true) end
+        end))
+        table.insert(w.Connections, UserInputService.InputEnded:Connect(function(i)
+            if r.Value and r.Mode == "Hold" and InputName(i) == r.Key then r:SetKeyActive(false) end
+        end))
+    end
 
     if o.Inline then
         local gb = Btn(r.Frame, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0, cy), Size = UDim2.fromOffset(13, 13), ZIndex = 7 })
@@ -3593,15 +3675,6 @@ function Window:_ColorPopup(anchor, color, onChange, owner)
     local c1 = UserInputService.InputChanged:Connect(function(i) if mode and IsMove(i) then apply(V2(i)) end end)
     local c2 = UserInputService.InputEnded:Connect(function(i) if IsClick(i) then mode = nil end end)
     self:_Push({ Owner = owner, Float = isFloat, Close = function() c1:Disconnect(); c2:Disconnect(); CloseFrame(pop, us, s) end })
-end
-
-local KeyNames = { MouseButton2 = "MouseRight", MouseButton3 = "MouseMiddle", LeftAlt = "LeftAlt", RightAlt = "ModAlt" }
-local function InputName(i)
-    if i.UserInputType == Enum.UserInputType.Keyboard then
-        local n = i.KeyCode.Name
-        return KeyNames[n] or n
-    end
-    return KeyNames[i.UserInputType.Name]
 end
 
 function Window:ToggleHotkeys()
@@ -4732,10 +4805,12 @@ function Window:Indicators(o)
         acc = 0
         local binds, mods = {}, {}
         for _, r in ipairs(self.Toggles) do
-            local key
+            local key = r.Key and r.Key ~= "None" and r.Key or nil
             for _, b in ipairs(self.Bindings) do if b.Row == r then key = b.Combo end end
             if r.Value and (r.Indicator or key) then mods[r.Title] = key or false end
-            if r.Value and key then table.insert(binds, { Id = "t" .. r.Title, Name = r.Title, Key = key, Value = "toggle" }) end
+            if r.Value and key then
+                table.insert(binds, { Id = "t" .. r.Title, Name = r.Title, Key = key, Value = r.Mode and string.lower(r.Mode) or "toggle", Active = r.Key == nil or r.KeyActive })
+            end
         end
         for _, k in ipairs(self.Keybinds or {}) do
             if k.Active and k.Mode ~= "Always" and k.Indicator ~= false then mods[k.Title] = (k.Key ~= "None" and k.Key) or false end
