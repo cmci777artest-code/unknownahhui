@@ -4754,8 +4754,28 @@ function HUD:Notify(title, text, duration)
     if alive > 5 then for _, x in ipairs(self.Toasts) do if not x.Dying then x.Dying = true break end end end
     return t
 end
+function HUD:AvoidNotify(obj)
+    if not obj then return end
+    self.NotifyAvoid = self.NotifyAvoid or {}
+    for _, x in ipairs(self.NotifyAvoid) do if x == obj then return end end
+    table.insert(self.NotifyAvoid, obj)
+end
 function HUD:_StepToasts(dt, vp, S, k)
     local y = vp.Y - 18
+    local function checkObj(obj)
+        if not obj or not obj.Parent or not obj.Visible then return end
+        local ap, as = obj.AbsolutePosition, obj.AbsoluteSize
+        if as.X < 4 or as.Y < 4 then return end
+        if ap.X + as.X >= vp.X - 280 and ap.Y + as.Y >= vp.Y - 360 and ap.Y < y then
+            y = math.max(40, ap.Y - 10)
+        end
+    end
+    for _, obj in ipairs(self.NotifyAvoid or {}) do checkObj(obj) end
+    if self.Widgets then
+        for _, w in pairs(self.Widgets) do
+            if w and w.Holder and w.On then checkObj(w.Holder) end
+        end
+    end
     for i = #self.Toasts, 1, -1 do
         local t = self.Toasts[i]
         local e = os.clock() - t.Born
