@@ -1823,33 +1823,7 @@ end
 local function Release(p) p.Busy = false; p.F.BackgroundTransparency = 1 end
 
 function Window:_Burst(rects, mode)
-    if self.PinState and not self.Mode3D then return end
-    local fxo = self.FX.AbsolutePosition
-    local s = self.Scale.Scale
-    for _, r in ipairs(rects) do
-        for _ = 1, r.n do
-            local p = self:_Particle()
-            if not p then return end
-            local f = p.F
-            local x, y = r.pos.X + math.random() * r.size.X - fxo.X, r.pos.Y + math.random() * r.size.Y - fxo.Y
-            local sz = (math.random() < 0.25 and 1.8 or 1.1) * s
-            f.Size = UDim2.fromOffset(sz, sz)
-            local c = r.color
-            if math.random() < 0.35 then c = c:Lerp(rgb(255, 255, 255), 0.6) end
-            f.BackgroundColor3 = c
-            local life = 0.28 + math.random() * 0.32
-            if mode == "out" then
-                f.Position = UDim2.fromOffset(x, y)
-                f.BackgroundTransparency = math.random() * 0.25
-                Tween(f, life, { Position = UDim2.fromOffset(x + (6 + math.random() * 26) * s, y + (-10 + math.random() * 14) * s), BackgroundTransparency = 1 }, Enum.EasingStyle.Quad)
-            else
-                f.Position = UDim2.fromOffset(x - (6 + math.random() * 20) * s, y + (-6 + math.random() * 12) * s)
-                f.BackgroundTransparency = 0.6
-                Tween(f, life * 0.8, { Position = UDim2.fromOffset(x, y), BackgroundTransparency = 1 }, Enum.EasingStyle.Quad)
-            end
-            task.delay(life + 0.05, function() Release(p) end)
-        end
-    end
+    return
 end
 
 function Window:_TabRects(tab)
@@ -1873,35 +1847,7 @@ function Window:_TabRects(tab)
 end
 
 function Window:_Noise(duration)
-    if self.PinState and not self.Mode3D then return end
-    local ap, as = self.Win.AbsolutePosition, self.Win.AbsoluteSize
-    local fxo = self.FX.AbsolutePosition
-    local s = self.Scale.Scale
-    local parts = {}
-    for _ = 1, 360 do local p = self:_Particle(); if p then table.insert(parts, p) end end
-    local acc = Mid()
-
-    for _, p in ipairs(parts) do
-        local g = math.random()
-        local sz = (g > 0.8 and 2.4 or 1.6) * s
-        p.F.BackgroundColor3 = g < 0.2 and acc or Color3.new(g, g, g)
-        p.F.Size = UDim2.fromOffset(sz, sz)
-        p.Base = 0.05 + math.random() * 0.45
-    end
-    local ox, oy = ap.X - fxo.X, ap.Y - fxo.Y
-    local t0 = os.clock()
-    local conn
-    @native local function tick()
-        local k = (os.clock() - t0) / duration
-        for i = 1, #parts do
-            local p = parts[i]
-            local f = p.F
-            f.Position = UDim2.fromOffset(ox + math.random() * as.X, oy + math.random() * as.Y)
-            f.BackgroundTransparency = math.clamp(p.Base + k * 0.55, 0, 1)
-        end
-        if k >= 1 then conn:Disconnect(); for _, p in ipairs(parts) do Release(p) end end
-    end
-    conn = RunService.RenderStepped:Connect(tick)
+    return
 end
 
 function Window:Page(o)
@@ -3983,6 +3929,12 @@ function Exora:SetOpacity(v) Theme.Opacity = math.clamp(v, 0.2, 1); RunHooks(tru
 function Window:SetVisible(v)
     if v == self.Visible then return end
     self.Visible = v
+    self._VisToken = (self._VisToken or 0) + 1
+    local tok = self._VisToken
+    if self._ScaleTween then
+        pcall(function() self._ScaleTween:Cancel() end)
+        self._ScaleTween = nil
+    end
     if self.PinBar then self:_UnpinButton() end
     self:ClosePopups()
     if self.HotkeysOpen then self:ToggleHotkeys() end
@@ -3991,18 +3943,21 @@ function Window:SetVisible(v)
         for _, fc in ipairs(self.FloatCards or {}) do
             if fc.Gui and fc.Gui.Parent then fc.Gui.Enabled = true end
         end
-        local snap = self.FadeSnap or Snap(self.Root)
-        self.FadeSnap = snap
         if self.P3 then self.P3.Gui.Enabled = true; self.P3.Part.CanQuery = true end
         self.Holder.Visible = true
-        FadeList(snap, 1, 0)
-        self.Scale.Scale = self.BaseScale * 0.94
-        self:_Noise(0.26)
-        task.delay(0.1, function() if self.Visible and self.FadeSnap == snap then FadeList(snap, 0, 0.3) end end)
-        Tween(self.Scale, 0.45, { Scale = self.BaseScale }, Enum.EasingStyle.Back, nil, 0.08)
-        task.delay(0.55, function()
+        local snap = self.FadeSnap
+        if not snap then
+            snap = Snap(self.Root)
+            self.FadeSnap = snap
+            FadeList(snap, 1, 0)
+        end
+        FadeList(snap, 0, 0.2)
+        self.Scale.Scale = self.BaseScale * 0.96
+        self._ScaleTween = Tween(self.Scale, 0.24, { Scale = self.BaseScale }, Enum.EasingStyle.Quint)
+        task.delay(0.25, function()
+            if self._VisToken ~= tok or not self.Visible then return end
             self.Animating = false
-            if self.Visible and self.FadeSnap == snap then self.FadeSnap = nil end
+            self.FadeSnap = nil
         end)
     else
         for _, fc in ipairs(self.FloatCards or {}) do
@@ -4010,14 +3965,14 @@ function Window:SetVisible(v)
         end
         local snap = self.FadeSnap or Snap(self.Root)
         self.FadeSnap = snap
-        self:_Noise(0.32)
-        FadeList(snap, 1, 0.18)
-        task.delay(0.33, function()
-            if not self.Visible then
-                self.Holder.Visible = false
-                if self.P3 then self.P3.Gui.Enabled = false; self.P3.Part.CanQuery = false end
-
-                if self.FadeSnap == snap then FadeList(snap, 0, 0); self.FadeSnap = nil end
+        FadeList(snap, 1, 0.16)
+        task.delay(0.18, function()
+            if self._VisToken ~= tok or self.Visible then return end
+            self.Holder.Visible = false
+            if self.P3 then self.P3.Gui.Enabled = false; self.P3.Part.CanQuery = false end
+            if self.FadeSnap == snap then
+                FadeList(snap, 0, 0)
+                self.FadeSnap = nil
             end
             self.Animating = false
         end)
