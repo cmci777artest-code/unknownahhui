@@ -494,7 +494,10 @@ function Exora:CreateWindow(o)
     self:_WindowDrag(sc)
     table.insert(self.Connections, UserInputService.InputBegan:Connect(function(i, gp) self:_KeyDown(i, gp) end))
     table.insert(self.Connections, UserInputService.InputEnded:Connect(function(i) self:_KeyUp(i) end))
-    table.insert(self.Connections, RunService.RenderStepped:Connect(function(dt) self:_Step(dt) end))
+    table.insert(self.Connections, RunService.RenderStepped:Connect(function(dt)
+        if not self.Visible and not self.Animating and not self.Mode3D and not self.Drag then return end
+        self:_Step(dt)
+    end))
 
     local cam = workspace.CurrentCamera
     self.IsMobile = (o.Mobile == true) or (o.Mobile == nil and UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled)
@@ -3042,8 +3045,12 @@ local function WatchHover(btn, onLeave)
     btn.MouseEnter:Connect(function() Hovered[btn] = onLeave end)
     btn.MouseLeave:Connect(function() Hovered[btn] = nil end)
 end
-RunService.RenderStepped:Connect(function()
+local hoverAcc = 0
+RunService.RenderStepped:Connect(function(dt)
     if next(Hovered) == nil then return end
+    hoverAcc = hoverAcc + dt
+    if hoverAcc < 0.05 then return end
+    hoverAcc = 0
     local ok, m = pcall(function() return UserInputService:GetMouseLocation() end)
     if not ok then return end
     local pos = ToSurface(m)
@@ -5188,7 +5195,16 @@ function Window:Indicators(o)
         kb.Step(kb, 0.2)
     end
 
-    table.insert(H.Conns, RunService.Heartbeat:Connect(function(dt) if not kb.Visible then kb.Step(kb, dt) end end))
+    local kbBgAcc = 0
+    table.insert(H.Conns, RunService.Heartbeat:Connect(function(dt)
+        if not kb.Visible then
+            kbBgAcc = kbBgAcc + dt
+            if kbBgAcc >= 0.25 then
+                kbBgAcc = 0
+                kb.Step(kb, dt)
+            end
+        end
+    end))
     sp.Step = function()
         local list = {}
         for name, since in pairs(H.Specs) do
