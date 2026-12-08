@@ -4836,6 +4836,7 @@ function HUD:_Mobile()
     self.MobileButtons = {}
     self.MobileOrder = {}
     self.MobileArmed = nil
+    self.MobileDetached = {}
 
     local cam = workspace.CurrentCamera
     local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
@@ -4845,10 +4846,33 @@ function HUD:_Mobile()
     w.Holder.Position = UDim2.fromOffset(w.Pos.X, w.Pos.Y)
 
     local pad, gap, bw, bh = 7, 7, 50, 42
+    local maxVis = 3
     local tiles = {}
 
-    local function makeTile(id, title, onTap)
-        local f = Btn(bg, { Name = "Tile_" .. id, Size = UDim2.fromOffset(bw, bh), BackgroundTransparency = 0, ZIndex = 6 })
+    local scroll = New("ScrollingFrame", {
+        Name = "MobileScroll",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Position = UDim2.fromOffset(pad + bw + gap, pad),
+        Size = UDim2.fromOffset(0, bh + 4),
+        CanvasSize = UDim2.fromOffset(0, bh),
+        ScrollingDirection = Enum.ScrollingDirection.X,
+        ScrollBarThickness = 2,
+        ScrollBarImageTransparency = 0.45,
+        ElasticBehavior = Enum.ElasticBehavior.WhenScrollable,
+        ClipsDescendants = true,
+        ZIndex = 6,
+        Parent = bg,
+    })
+    OnTheme(function()
+        scroll.ScrollBarImageColor3 = Mid()
+    end, scroll)
+
+    local syncLayout
+
+    local function makeTile(id, title, parentObj, opts)
+        opts = opts or {}
+        local f = Btn(parentObj, { Name = "Tile_" .. id, Size = UDim2.fromOffset(bw, bh), BackgroundTransparency = 0, ZIndex = 6 })
         Corner(f, 5)
         local baseSt = Stroke(f, 0.78, 1.2)
         local sparkWrap = New("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 8, Visible = false, Parent = f })
@@ -4865,14 +4889,41 @@ function HUD:_Mobile()
         })
         local glow = New("ImageLabel", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
             Size = UDim2.fromOffset(bw + 24, bh + 20), Image = Asset("glow.png"), ImageTransparency = 1, ZIndex = 5, Parent = f })
-        local lbl = Text(f, title, 8, FW.SemiBold, { Position = UDim2.fromOffset(3, 4), Size = UDim2.new(1, -6, 1, -8),
+        local lbl = Text(f, title, 8, FW.SemiBold, { Position = UDim2.fromOffset(3, 4), Size = UDim2.new(1, -6, 1, -12),
             TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true, ZIndex = 9 })
         local sub = Text(f, "", 6, FW.Bold, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -3), Size = UDim2.new(1, -4, 0, 9),
             TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 9 })
 
+        local popBtn = nil
+        if opts.CanPop then
+            popBtn = Btn(f, {
+                Name = "PopBtn",
+                AnchorPoint = Vector2.new(1, 0),
+                Position = UDim2.new(1, -2, 0, 2),
+                Size = UDim2.fromOffset(12, 12),
+                BackgroundTransparency = 0.35,
+                ZIndex = 12,
+            })
+            Corner(popBtn, 3)
+            local popLbl = Text(popBtn, opts.Detached and "v" or "^", 7, FW.Bold, {
+                Size = UDim2.fromScale(1, 1),
+                TextXAlignment = Enum.TextXAlignment.Center,
+                ZIndex = 13,
+            })
+            OnTheme(function()
+                local p = P()
+                popBtn.BackgroundColor3 = p.Bg
+                popLbl.TextColor3 = p.Sub
+            end, popBtn)
+            popBtn.MouseButton1Click:Connect(function()
+                if opts.OnPop then opts.OnPop() end
+            end)
+        end
+
         local t = {
             Id = id, F = f, BaseSt = baseSt, SparkWrap = sparkWrap, SparkSt = sparkSt, SparkGrad = sparkGrad,
-            Glow = glow, Lbl = lbl, Sub = sub, Spark = false, Running = false, Rot = 0,
+            Glow = glow, Lbl = lbl, Sub = sub, PopBtn = popBtn, Spark = false, Running = false, Rot = 0,
+            Detached = opts.Detached == true,
         }
 
         local function paint()
@@ -4893,51 +4944,179 @@ function HUD:_Mobile()
         t.Paint = paint
         OnTheme(paint, f)
 
-        local down, sp0, dragged = false, nil, false
+        local down, sp0, dragged, holdActive = false, nil, false, false
         f.InputBegan:Connect(function(inp)
             if not IsClick(inp) then return end
             down, sp0, dragged = true, RawV2(inp), false
+            if opts.IsHold and opts.IsHold() then
+                holdActive = true
+                if opts.OnPress then opts.OnPress(t) end
+            end
         end)
         table.insert(H.Conns, UserInputService.InputChanged:Connect(function(inp)
             if not down or not IsMove(inp) then return end
             local cur = RawV2(inp)
-            if not dragged and (cur - sp0).Magnitude > 8 then
-                dragged = true
-                w.Dragging = true
-                w.Grab = Vector2.new(inp.Position.X, inp.Position.Y) - (w.Pos or Vector2.zero)
+            local delta = cur - sp0
+            if not dragged and delta.Magnitude > 8 then
+                if t.Detached and opts.FloatHolder then
+                    dragged = true
+                    if holdActive then
+                        holdActive = false
+                        if opts.OnRelease then opts.OnRelease(t) end
+                    end
+                    t._dragGrab = Vector2.new(inp.Position.X, inp.Position.Y) - (t._floatPos or Vector2.zero)
+                elseif id == "__ui" or math.abs(delta.Y) > math.abs(delta.X) + 4 then
+                    dragged = true
+                    if holdActive then
+                        holdActive = false
+                        if opts.OnRelease then opts.OnRelease(t) end
+                    end
+                    w.Dragging = true
+                    w.Grab = Vector2.new(inp.Position.X, inp.Position.Y) - (w.Pos or Vector2.zero)
+                end
+            elseif dragged and t.Detached and opts.FloatHolder and t._dragGrab then
+                t._floatPos = Vector2.new(inp.Position.X, inp.Position.Y) - t._dragGrab
+                opts.FloatHolder.Position = UDim2.fromOffset(t._floatPos.X, t._floatPos.Y)
             end
         end))
         table.insert(H.Conns, UserInputService.InputEnded:Connect(function(inp)
             if not down or not IsClick(inp) then return end
             down = false
+            t._dragGrab = nil
+            if holdActive then
+                holdActive = false
+                if opts.OnRelease then opts.OnRelease(t) end
+                return
+            end
             if not dragged then
-                onTap(t)
+                if opts.OnTap then opts.OnTap(t) end
             end
         end))
 
         return t
     end
 
-    local function syncLayout()
-        local idx = 0
-        local function place(t)
-            idx = idx + 1
-            t.F.Position = UDim2.fromOffset(pad + (idx - 1) * (bw + gap), pad)
-            t.F.Visible = true
-        end
-        place(tiles.__ui)
+    syncLayout = function()
+        tiles.__ui.F.Position = UDim2.fromOffset(pad, pad)
+        tiles.__ui.F.Visible = true
+        local docked = 0
         for _, id in ipairs(H.MobileOrder) do
             local b = H.MobileButtons[id]
-            if b and b.Tile then place(b.Tile) end
+            if b and b.Tile and not b.Detached then
+                docked = docked + 1
+                b.Tile.F.Position = UDim2.fromOffset((docked - 1) * (bw + gap), 0)
+                b.Tile.F.Visible = true
+            end
         end
-        w.TW = pad * 2 + idx * bw + math.max(0, idx - 1) * gap
-        w.TH = pad * 2 + bh
+        local visCols = math.min(docked, maxVis)
+        local scrollW = visCols > 0 and (visCols * bw + math.max(0, visCols - 1) * gap) or 0
+        local canvasW = docked > 0 and (docked * bw + math.max(0, docked - 1) * gap) or 0
+        scroll.Visible = docked > 0
+        scroll.Size = UDim2.fromOffset(scrollW, bh + (docked > maxVis and 4 or 0))
+        scroll.CanvasSize = UDim2.fromOffset(canvasW, bh)
+        scroll.ScrollingEnabled = docked > maxVis
+        w.TW = pad * 2 + bw + (docked > 0 and (gap + scrollW) or 0)
+        w.TH = pad * 2 + bh + (docked > maxVis and 3 or 0)
     end
     H._SyncMobileLayout = syncLayout
 
-    tiles.__ui = makeTile("__ui", "UI", function()
-        if win then win:Toggle() end
-    end)
+    tiles.__ui = makeTile("__ui", "UI", bg, {
+        OnTap = function()
+            if win then win:Toggle() end
+        end,
+    })
+
+    local function buildEntryTile(entry, detached, initPos)
+        if entry.Tile and entry.Tile.F then
+            pcall(function() entry.Tile.F:Destroy() end)
+        end
+        if entry.FloatHolder then
+            pcall(function() entry.FloatHolder:Destroy() end)
+            entry.FloatHolder = nil
+        end
+        entry.Detached = detached == true
+        local parentObj = scroll
+        local holder = nil
+        if entry.Detached then
+            holder = New("Frame", {
+                Name = "MobileFloat_" .. entry.Id,
+                BackgroundTransparency = 1,
+                Size = UDim2.fromOffset(bw, bh),
+                Visible = w.Visible,
+                ZIndex = 10,
+                Parent = H.Gui,
+            })
+            New("UIScale", { Scale = H.S or 1, Parent = holder })
+            local p0 = initPos or Vector2.new(math.floor((w.Pos and w.Pos.X or 200) + 20), math.floor((w.Pos and w.Pos.Y or 200) - (bh + 14) * (H.S or 1)))
+            holder.Position = UDim2.fromOffset(p0.X, p0.Y)
+            entry.FloatHolder = holder
+            parentObj = holder
+        end
+        local tile = makeTile(entry.Id, entry.Title, parentObj, {
+            CanPop = true,
+            Detached = entry.Detached,
+            FloatHolder = holder,
+            IsHold = function()
+                return entry.Mode == "Hold"
+            end,
+            OnPress = function()
+                entry.Running = true
+                if entry.OnPress then SafeCall(entry.OnPress) elseif entry.OnToggle then SafeCall(entry.OnToggle, true) end
+            end,
+            OnRelease = function()
+                entry.Running = false
+                if entry.OnRelease then SafeCall(entry.OnRelease) elseif entry.OnStop then SafeCall(entry.OnStop) elseif entry.OnToggle then SafeCall(entry.OnToggle, false) end
+            end,
+            OnTap = function()
+                if entry.Target then
+                    if entry.Running then
+                        entry.Running = false
+                        entry.Armed = false
+                        if H.MobileArmed == entry then H.MobileArmed = nil end
+                        if entry.OnStop then SafeCall(entry.OnStop) end
+                    elseif entry.Armed then
+                        entry.Armed = false
+                        if H.MobileArmed == entry then H.MobileArmed = nil end
+                    else
+                        if H.MobileArmed and H.MobileArmed ~= entry then
+                            H.MobileArmed.Armed = false
+                        end
+                        entry.Armed = true
+                        H.MobileArmed = entry
+                    end
+                elseif entry.Trigger then
+                    entry.Running = true
+                    if entry.OnToggle then SafeCall(entry.OnToggle, true) end
+                    task.delay(0.25, function()
+                        entry.Running = false
+                    end)
+                else
+                    entry.Running = not entry.Running
+                    if entry.Running then
+                        if entry.OnToggle then SafeCall(entry.OnToggle, true) end
+                    else
+                        if entry.OnStop then SafeCall(entry.OnStop) elseif entry.OnToggle then SafeCall(entry.OnToggle, false) end
+                    end
+                end
+            end,
+            OnPop = function()
+                if entry.Detached then
+                    H.MobileDetached[entry.Id] = nil
+                    buildEntryTile(entry, false)
+                else
+                    local ap = entry.Tile and entry.Tile.F and entry.Tile.F.AbsolutePosition
+                    local pos = ap and Vector2.new(ap.X, math.max(12, ap.Y - (bh + 14) * (H.S or 1))) or nil
+                    H.MobileDetached[entry.Id] = entry
+                    buildEntryTile(entry, true, pos)
+                end
+                syncLayout()
+            end,
+        })
+        if entry.Detached and holder then
+            tile._floatPos = Vector2.new(holder.Position.X.Offset, holder.Position.Y.Offset)
+        end
+        entry.Tile = tile
+    end
 
     function w:Step(dt)
         if win then
@@ -4948,6 +5127,11 @@ function HUD:_Mobile()
         for _, id in ipairs(H.MobileOrder) do
             local b = H.MobileButtons[id]
             local t = b and b.Tile
+            if b and b.FloatHolder then
+                b.FloatHolder.Visible = w.Visible
+                local sc = b.FloatHolder:FindFirstChildOfClass("UIScale")
+                if sc then sc.Scale = H.S or 1 end
+            end
             if t then
                 local spk = b.Armed or (not b.Target and b.Running)
                 if t.Spark ~= spk or t.Running ~= b.Running then
@@ -4955,7 +5139,7 @@ function HUD:_Mobile()
                     t.Running = b.Running
                     t.SparkWrap.Visible = spk
                     if not spk then t.Glow.ImageTransparency = 1 end
-                    t.Sub.Text = b.Armed and "TOUCH" or (b.Running and "ON" or "")
+                    t.Sub.Text = b.Armed and "TOUCH" or (b.Running and (b.Mode == "Hold" and "HOLD" or "ON") or "")
                     t.Paint()
                 end
                 if spk then
@@ -4979,6 +5163,9 @@ function HUD:_Mobile()
         end
         for _, hw in ipairs(H.List) do
             if hw.Visible and hw.Holder and hw.Holder.Visible and Inside(hw.Holder, pt) then return true end
+        end
+        for _, b in pairs(H.MobileDetached) do
+            if b.FloatHolder and b.FloatHolder.Visible and Inside(b.FloatHolder, pt) then return true end
         end
         return false
     end
@@ -5014,49 +5201,37 @@ function HUD:_Mobile()
             Id = id,
             Title = opts.Title or id,
             Target = opts.Target == true,
+            Trigger = opts.Trigger == true,
+            Mode = opts.Mode or (opts.Hold and "Hold" or "Toggle"),
             Armed = false,
             Running = opts.Running == true,
+            Detached = false,
             OnTarget = opts.OnTarget,
             OnToggle = opts.OnToggle,
+            OnPress = opts.OnPress,
+            OnRelease = opts.OnRelease,
             OnStop = opts.OnStop,
         }
-        entry.Tile = makeTile(id, entry.Title, function()
-            if entry.Target then
-                if entry.Running then
-                    entry.Running = false
-                    entry.Armed = false
-                    if self.MobileArmed == entry then self.MobileArmed = nil end
-                    if entry.OnStop then SafeCall(entry.OnStop) end
-                elseif entry.Armed then
-                    entry.Armed = false
-                    if self.MobileArmed == entry then self.MobileArmed = nil end
-                else
-                    if self.MobileArmed and self.MobileArmed ~= entry then
-                        self.MobileArmed.Armed = false
-                    end
-                    entry.Armed = true
-                    self.MobileArmed = entry
-                end
-            else
-                entry.Running = not entry.Running
-                if entry.Running then
-                    if entry.OnToggle then SafeCall(entry.OnToggle, true) end
-                else
-                    if entry.OnStop then SafeCall(entry.OnStop) elseif entry.OnToggle then SafeCall(entry.OnToggle, false) end
-                end
-            end
-        end)
+        buildEntryTile(entry, false)
         self.MobileButtons[id] = entry
         table.insert(self.MobileOrder, id)
         syncLayout()
         return entry
     end
 
+    function H:SetMobileMode(id, mode)
+        local b = self.MobileButtons[id]
+        if not b then return end
+        b.Mode = mode or "Toggle"
+    end
+
     function H:RemoveMobileButton(id)
         local b = self.MobileButtons[id]
         if not b then return end
         if self.MobileArmed == b then self.MobileArmed = nil end
+        self.MobileDetached[id] = nil
         if b.Tile and b.Tile.F then pcall(function() b.Tile.F:Destroy() end) end
+        if b.FloatHolder then pcall(function() b.FloatHolder:Destroy() end) end
         self.MobileButtons[id] = nil
         local idx = table.find(self.MobileOrder, id)
         if idx then table.remove(self.MobileOrder, idx) end
@@ -5078,6 +5253,9 @@ function HUD:_Mobile()
 
     function H:SetMobileEnabled(on)
         self:Show("Mobile", on ~= false)
+        for _, b in pairs(self.MobileDetached) do
+            if b.FloatHolder then b.FloatHolder.Visible = on ~= false end
+        end
     end
 
     syncLayout()
