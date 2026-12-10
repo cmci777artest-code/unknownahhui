@@ -2126,7 +2126,7 @@ function Tab:Section(o)
     end
     local w = self.Window
     local s = setmetatable({ Window = w, Tab = self, Title = o.Title or "Section", Side = side, Rows = {}, Top = 24, Bottom = 10,
-        MaxRows = tonumber(o.Max) or 3, Scroll = o.Scroll == true or o.Max ~= nil, CustomW = tonumber(o.Width), CustomH = tonumber(o.Height), Conns = {} }, Section)
+        MaxRows = tonumber(o.Max) or 3, Scroll = o.Scroll ~= false, CustomW = tonumber(o.Width), CustomH = tonumber(o.Height), Conns = {} }, Section)
     s.Y = 0
     s.H = s.Top + s.Bottom
     local f = New("Frame", { Name = "Section_" .. s.Title, BorderSizePixel = 0, Size = UDim2.fromOffset(200, s.H), ZIndex = 3, Parent = self.Root })
