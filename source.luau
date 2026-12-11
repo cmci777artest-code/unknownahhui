@@ -2136,6 +2136,15 @@ function Tab:Section(o)
     s.Stroke = st
     s.TitleLabel = Text(f, s.Title, 8, FW.SemiBold, { Position = UDim2.fromOffset(8, 3), Size = UDim2.fromOffset(Measure(s.Title, 8, FW.SemiBold).X + 6, 15), ZIndex = 4 })
 
+    local fold = Btn(f, { Name = "SecFold", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -5, 0, 1),
+        Size = UDim2.fromOffset(16, 16), ZIndex = 8 })
+    local arrow = Text(fold, "▼", 8, FW.SemiBold, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center,
+        TextYAlignment = Enum.TextYAlignment.Center, ZIndex = 9 })
+    s.Fold, s.Arrow = fold, arrow
+    fold.MouseButton1Click:Connect(function() s:SetCollapsed(not s.Collapsed) end)
+    fold.MouseEnter:Connect(function() s.HoverFold = true s.Arrow.TextColor3 = P().Text end)
+    fold.MouseLeave:Connect(function() s.HoverFold = false s.Arrow.TextColor3 = P().Sub end)
+
     s:_SetupHeaderDrag()
     s:_SetupResizeGrip()
 
@@ -2144,10 +2153,19 @@ function Tab:Section(o)
         Set(f, i, 0.3, { BackgroundColor3 = p.Section, BackgroundTransparency = p.SectionT })
         Set(st, i, 0.3, { Color = p.Edge, Transparency = p.SectionEdgeT })
         s.TitleLabel.TextColor3 = p.Text
+        s.Arrow.TextColor3 = s.HoverFold and p.Text or p.Sub
     end, f)
     table.insert(self.Sections, s)
     self:_Stack()
     return s
+end
+
+function Section:SetCollapsed(v)
+    self.Collapsed = v and true or false
+    if self.Arrow then self.Arrow.Text = self.Collapsed and "▶" or "▼" end
+    if self.View then self.View.Visible = not self.Collapsed end
+    self:_Fit()
+    self:_LayoutTabs()
 end
 
 function Section:SetSize(w, h)
@@ -2356,6 +2374,13 @@ function Section:_Fit()
         if self.Tab then self.Tab:_Stack() end
         return
     end
+    if self.Collapsed then
+        v.Visible = false
+        self.H = 24 + self.Bottom
+        if self.Tab then self.Tab:_Stack() end
+        return
+    end
+    v.Visible = true
     local total = self.Y
     local h = total
     if self.CustomH then
@@ -2502,6 +2527,11 @@ function Section:Tabs(list)
 
     function s:_LayoutTabs()
         if not s.TabWrap then return end
+        if s.Collapsed then
+            s.TabWrap.Visible = false
+            return
+        end
+        s.TabWrap.Visible = true
         local w
         if s.Detached and s.FloatCard then
             w = s.FloatCard.Holder.Size.X.Offset - 12
