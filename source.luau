@@ -2138,7 +2138,7 @@ function Tab:Section(o)
 
     local fold = Btn(f, { Name = "SecFold", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -5, 0, 1),
         Size = UDim2.fromOffset(16, 16), ZIndex = 8 })
-    local arrow = Text(fold, "▼", 8, FW.SemiBold, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center,
+    local arrow = Text(fold, "v", 9, FW.SemiBold, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center,
         TextYAlignment = Enum.TextYAlignment.Center, ZIndex = 9 })
     s.Fold, s.Arrow = fold, arrow
     fold.MouseButton1Click:Connect(function() s:SetCollapsed(not s.Collapsed) end)
@@ -2162,7 +2162,7 @@ end
 
 function Section:SetCollapsed(v)
     self.Collapsed = v and true or false
-    if self.Arrow then self.Arrow.Text = self.Collapsed and "▶" or "▼" end
+    if self.Arrow then self.Arrow.Text = self.Collapsed and "<" or "v" end
     if self.View then self.View.Visible = not self.Collapsed end
     self:_Fit()
     self:_LayoutTabs()
